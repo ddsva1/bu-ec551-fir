@@ -1,0 +1,80 @@
+flowchart LR
+    SRC["<b>Audio source</b><br/>phone or laptop<br/>3.5 mm out"]
+    ADC["<b>Pmod I2S2 · A/D</b><br/>CS5343, line in<br/>JA7–JA10"]
+    DAC["<b>Pmod I2S2 · D/A</b><br/>CS4344, line out<br/>JA1–JA4"]
+    SPK["<b>Speaker</b><br/>or headphones,<br/>optional scope"]
+
+    subgraph FPGA["<b>Basys 3 FPGA</b><br/>top_basys3.v, STEREO=1"]
+        RX["<b>i2s_codec · RX</b><br/>receives 24-bit<br/>left + right"]
+        MIX["<b>Input words</b><br/>L and R, top 16 bits<br/>(STEREO=0: (L + R) / 2)"]
+        FIR["<b>fir_axis · fir_sym</b><br/>371-tap low-pass<br/>2 channels, 1 DSP slice<br/>with pre-adder<br/>(STEREO=0: fir_serial)"]
+        ROM[("<b>Coefficient ROM</b><br/>4 sets × 186 taps<br/>(symmetric: half stored)<br/>fir_coeffs_sym.mem")]
+        MUX{{"<b>Bypass mux</b><br/>raw or filtered"}}
+        TX["<b>i2s_codec · TX</b><br/>sends left + right"]
+        CLK["<b>clock_gen</b><br/>MMCM<br/>100 → 98.3 MHz"]
+        DB["<b>debounce</b> × 3<br/>10 ms"]
+        MET["<b>level_meter</b><br/>3 dB per LED"]
+        SEG["<b>seg7_display</b><br/>cutoff or bYP"]
+    end
+
+    OSC["<b>100 MHz</b><br/>oscillator"]
+    BTN["<b>BTNC</b><br/>reset"]
+    SW["<b>SW0</b> bypass<br/><b>SW1–2</b> cutoff<br/>1 / 2 / 4 / 8 kHz"]
+    LEDS["<b>LED0–15</b><br/>output level"]
+    DISP["<b>7-segment</b><br/>1000 · 2000 · 4000 ·<br/>8000 · bYP<br/>dp: sample dropped"]
+
+    %% solid: audio samples and coefficients (links 0-10)
+    SRC -- "analog" --> ADC
+    ADC -- "SDOUT<br/>I2S data" --> RX
+    RX -- "L, R" --> MIX
+    MIX -- "AXI4-Stream<br/>L then R, 48 kHz" --> FIR
+    FIR -- "filtered" --> MUX
+    MIX -- "raw" --> MUX
+    MUX -- "output<br/>L, R" --> TX
+    TX -- "SDIN<br/>I2S data" --> DAC
+    DAC -- "analog" --> SPK
+    ROM -- "taps" --> FIR
+    MUX -- "level" --> MET
+
+    %% dashed: clocks (links 11-14)
+    OSC --> CLK
+    CLK -- "98.3 MHz to<br/>every block" --> RX
+    RX -- "MCLK 24.576 MHz<br/>SCLK 3.072 MHz<br/>LRCK 48 kHz" --> ADC
+    TX -- "MCLK, SCLK, LRCK" --> DAC
+
+    %% dotted: control and display signals (links 15-22)
+    BTN -- "reset" --> CLK
+    SW --> DB
+    DB -- "set select<br/>(AXIS config)" --> ROM
+    DB -- "bypass" --> MUX
+    DB -- "bypass, set" --> SEG
+    MET --> LEDS
+    SEG --> DISP
+    FIR -- "overrun" --> SEG
+
+    %% legend (links 23-25); the invisible link (26) places it bottom right
+    subgraph LEGEND["<b>Legend</b>"]
+        direction LR
+        KS1[" "] -- "<b>Solid</b>: audio, coefficients" --> KS2[" "]
+        KD1[" "] -- "<b>Dashed</b>: clocks" --> KD2[" "]
+        KT1[" "] -- "<b>Dotted</b>: control, display" --> KT2[" "]
+        KB["<b>Blue</b>: FPGA logic"]
+        KR["<b>Red</b>: FIR filter core<br/>and coefficients"]
+        KY["<b>Yellow</b>: outside the FPGA<br/>Pmod, audio gear,<br/>board I/O"]
+    end
+    LEDS ~~~ LEGEND
+
+    linkStyle 0,1,2,3,4,5,6,7,8,9,10,23 stroke:#333,stroke-width:2.5px
+    linkStyle 11,12,13,14,24 stroke:#555,stroke-width:1.6px,stroke-dasharray:9 5
+    linkStyle 15,16,17,18,19,20,21,22,25 stroke:#555,stroke-width:1.6px,stroke-dasharray:2 4
+
+    classDef blue fill:#dbe9fb,stroke:#2f6fb5,stroke-width:1.5px,color:#111
+    classDef red fill:#f8d4d1,stroke:#c0392b,stroke-width:2.5px,color:#111
+    classDef yellow fill:#fff2bf,stroke:#c99a06,stroke-width:1.5px,color:#111
+    classDef blank fill:none,stroke:none,color:#fff
+    class RX,MIX,MUX,TX,CLK,DB,MET,SEG,KB blue
+    class FIR,ROM,KR red
+    class SRC,ADC,DAC,SPK,OSC,BTN,SW,LEDS,DISP,KY yellow
+    class KS1,KS2,KD1,KD2,KT1,KT2 blank
+    style FPGA fill:#f7f7f7,stroke:#888,stroke-width:1.5px,color:#111
+    style LEGEND fill:#ffffff,stroke:#888,stroke-width:1px,color:#111
