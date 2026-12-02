@@ -4,7 +4,7 @@ flowchart LR
     DAC["<b>Pmod I2S2 · D/A</b><br/>CS4344, line out<br/>JA1–JA4"]
     SPK["<b>Speaker</b><br/>or headphones,<br/>optional scope"]
 
-    subgraph FPGA["<b>Basys 3 FPGA</b> — top_basys3.v, one clock domain at 98.3 MHz"]
+    subgraph FPGA["<b>Nexys A7-100T FPGA</b> — top_nexys_a7.v, one clock domain at 98.3 MHz"]
         RX["<b>i2s_codec · RX</b><br/>receives 24-bit<br/>left + right"]
         MIX["<b>Mono mix</b><br/>(L + R) / 2,<br/>top 16 bits"]
         FIR["<b>fir_serial</b><br/>371-tap low-pass<br/>1 DSP slice"]

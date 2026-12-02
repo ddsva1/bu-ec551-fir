@@ -47,12 +47,15 @@ module fir_serial #(
     reg [LW-1:0] tap;          // k = 0 .. N-1
     reg [1:0]    set_q;
     reg          running;
+    reg [LW:0]   history_count;
+    wire [LW-1:0] sample_address = cur - tap;
 
     // Pipeline: read (1) -> multiply (2) -> accumulate (3) -> output (4)
     reg signed [DW-1:0]    x_q;
     reg signed [CW-1:0]    c_q;
     reg signed [DW+CW-1:0] prod;
     reg signed [AW-1:0]    acc;
+    reg history_valid;
     reg v1, v2, v3, first1, first2, last1, last2, last3;
 
     assign busy = running | v1 | v2 | v3;
@@ -65,6 +68,8 @@ module fir_serial #(
             tap     <= 0;
             set_q   <= 0;
             running <= 1'b0;
+            history_count <= 0;
+            history_valid <= 0;
             v1      <= 1'b0;
             first1  <= 1'b0;
             last1   <= 1'b0;
@@ -74,12 +79,16 @@ module fir_serial #(
             last1  <= running && (tap == N - 1);
 
             if (running) begin
-                x_q <= dline[cur - tap];             // x[n-k], wraps mod 512
+                x_q <= dline[sample_address];        // x[n-k], wraps mod 512
+                history_valid <= tap < history_count;
                 c_q <= crom[{set_q, tap}];           // h_set[k]
                 if (tap == N - 1) running <= 1'b0;
                 tap <= tap + 1'b1;
             end else if (in_valid && !busy) begin
                 dline[wr_ptr] <= in_sample;
+                // Mask old RAM contents after reset without resetting block RAM.
+                if (history_count < N)
+                    history_count <= history_count + 1'b1;
                 cur     <= wr_ptr;
                 wr_ptr  <= wr_ptr + 1'b1;
                 set_q   <= set_sel;
@@ -89,6 +98,8 @@ module fir_serial #(
         end
     end
 
+    wire signed [DW-1:0] sample_operand = history_valid ? x_q : {DW{1'b0}};
+
     // Stage 2: multiply (DSP48 M register)
     always @(posedge clk) begin
         if (rst) begin
@@ -97,7 +108,7 @@ module fir_serial #(
             v2     <= v1;
             first2 <= first1;
             last2  <= last1;
-            if (v1) prod <= x_q * c_q;
+            if (v1) prod <= sample_operand * c_q;
         end
     end
 

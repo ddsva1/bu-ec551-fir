@@ -10,7 +10,7 @@ The code covers the whole path, from filter design to a board you can program:
 - **Hardware design (Verilog):** a serial multiply-accumulate filter that needs a single DSP slice. Around it are an I2S interface to the audio converters, a bypass switch, debounced controls, a level meter and a display driver.
 - **Verification:** two simulation tests check the Verilog against a Python model of the arithmetic, first for the filter alone and then for the whole system talking to models of the audio chips.
 
-The target is a **Digilent Basys 3** board with a **Digilent Pmod I2S2** audio module on header JA. The filter itself is portable to any FPGA with a multiplier and block RAM. Every part has been checked in simulation; see [Verification](#verification).
+The target is a **Digilent Nexys A7-100T** board with a **Digilent Pmod I2S2** audio module on header JA. The filter itself is portable to any FPGA with a multiplier and block RAM. Every part has been checked in simulation; see [Verification](#verification).
 
 ## System diagram
 
@@ -21,7 +21,7 @@ flowchart LR
     DAC["<b>Pmod I2S2 · D/A</b><br/>CS4344, line out<br/>JA1–JA4"]
     SPK["<b>Speaker</b><br/>or headphones,<br/>optional scope"]
 
-    subgraph FPGA["<b>Basys 3 FPGA</b> — top_basys3.v, one clock domain at 98.3 MHz"]
+    subgraph FPGA["<b>Nexys A7-100T FPGA</b> — top_nexys_a7.v, one clock domain at 98.3 MHz"]
         RX["<b>i2s_codec · RX</b><br/>receives 24-bit<br/>left + right"]
         MIX["<b>Mono mix</b><br/>(L + R) / 2,<br/>top 16 bits"]
         FIR["<b>fir_serial</b><br/>371-tap low-pass<br/>1 DSP slice"]
@@ -94,7 +94,7 @@ flowchart LR
     style LEGEND fill:#ffffff,stroke:#888,stroke-width:1px,color:#111
 ```
 
-**Key:** the colour of a block says where it is. **Blue** blocks are logic inside the FPGA; **red** blocks are the FIR filter core (`fir_serial` and its coefficient ROM); **yellow** blocks are hardware outside the FPGA: the Pmod I2S2 converters, the audio source and speaker, and the board's oscillator, button, switches, LEDs and display. The line style says what a connection carries. **Solid** lines carry audio samples and filter coefficients; **dashed** lines carry clocks; **dotted** lines carry control and display signals. The diagram has the same legend in its top-left corner. If it doesn't render, see [`docs/system_diagram.png`](docs/system_diagram.png).
+**Key:** the colour of a block says where it is. **Blue** blocks are logic inside the FPGA; **red** blocks are the FIR filter core (`fir_serial` and its coefficient ROM); **yellow** blocks are hardware outside the FPGA: the Pmod I2S2 converters, the audio source and speaker, and the board's oscillator, button, switches, LEDs and display. The line style says what a connection carries. **Solid** lines carry audio samples and filter coefficients; **dashed** lines carry clocks; **dotted** lines carry control and display signals. The diagram has the same legend in its top-left corner. The [original Basys 3 diagram](fir_design/system_diagram.png) shows the same audio data path.
 
 **How the blocks interact, one sample at a time (every 20.8 µs):**
 
@@ -125,7 +125,7 @@ flowchart LR
 
 | Item | Purpose | Notes |
 | --- | --- | --- |
-| Digilent Basys 3 (Artix-7 `xc7a35tcpg236-1`) | Runs the design | Uses the 100 MHz clock, SW0–SW2, BTNC, 16 LEDs, the 7-segment display and header JA |
+| Digilent Nexys A7-100T (Artix-7 `xc7a100tcsg324-1`) | Runs the design | Uses the 100 MHz clock, SW0–SW2, BTNC, 16 LEDs, the four rightmost 7-segment digits and header JA |
 | Digilent Pmod I2S2 | 24-bit audio ADC (line in) and DAC (line out) | Plug into **JA**; set jumper **JP1 to Slave (SLV)** |
 | Audio source | Signal to filter | Phone or laptop with a 3.5 mm output; a tone-generator or sweep app is useful |
 | Powered speaker or headphones | Audible output | Plug into the Pmod I2S2 line-out jack |
@@ -133,22 +133,20 @@ flowchart LR
 | Micro-USB cable | Programming and power | |
 | Oscilloscope (optional) | Shows input against output | CH1 on the source, CH2 on line out |
 
-**Other boards:** an Arty A7 works with the same RTL and a new XDC; it has no 7-segment display, so leave `seg7_display` unconnected. A Nexys A7 can use its onboard PDM microphone and PWM audio output instead of the Pmod. That needs a PDM decimator in front of the filter and a PWM modulator in place of `i2s_codec`.
-
 ### Files
 
 **FPGA design (RTL)**
 
 | File | What it is |
 | --- | --- |
-| `top_basys3.v` | Top level: wires the blocks below to the board's pins |
+| `top_nexys_a7.v` | Top level: wires the blocks below to the board's pins |
 | `clock_gen.v` | MMCM: 100 MHz → 98.305 MHz system clock (4 × the codec's 24.576 MHz master clock) |
 | `i2s_codec.v` | I2S master for the Pmod I2S2: generates MCLK, SCLK and LRCK, receives both ADC channels and sends one word to both DAC channels |
 | `fir_serial.v` | Serial-MAC FIR filter: delay line, coefficient ROM, multiply-accumulate, rounding and saturation |
 | `debounce.v` | Synchronizes a switch and accepts a change after 10 ms of stable input |
 | `level_meter.v` | 16-LED peak meter, 3 dB per LED |
 | `seg7_display.v` | Shows the cutoff (1000, 2000, 4000, 8000) or "bYP" in bypass |
-| `basys3_pmod_i2s2.xdc` | Pin and timing constraints for the Basys 3 with the Pmod on JA |
+| `nexys_a7_100t_pmod_i2s2.xdc` | Pin and timing constraints for the Nexys A7-100T with the Pmod on JA |
 | `fir_coeffs.mem` | Coefficient ROM image loaded by `fir_serial.v` (`$readmemh`, one hex word per line) |
 
 **Design and verification**
@@ -160,7 +158,7 @@ flowchart LR
 | `fir_coeffs.csv` | Coefficients as a table (tap × set), for inspection |
 | `tb_fir_serial.v`, `check_sim.py` | Filter-only test: all four sets, bit-exact against a Python fixed-point model |
 | `tb_top.v`, `check_top.py` | Whole-system test: models the Pmod's ADC and DAC over I2S, then checks bypass, filtering, LEDs and display |
-| `docs/system_diagram.mmd`, `docs/system_diagram.png` | Source and rendered image of the system diagram (re-render with `mmdc -i docs/system_diagram.mmd -o docs/system_diagram.png`) |
+| `fir_design/system_diagram.mmd`, `fir_design/system_diagram.png` | Nexys A7-100T diagram source and original Basys 3 render (render the updated source with `mmdc -i fir_design/system_diagram.mmd -o fir_design/system_diagram.png`) |
 
 ### How the design works
 
@@ -189,17 +187,17 @@ flowchart LR
 
 Parameters: `N` (taps, 371), `DW`/`CW` (data and coefficient width, 16), `AW` (accumulator width, 40), `LW` (log2 of the delay-line depth, 9) and `COEF_FILE` (`"fir_coeffs.mem"`).
 
-### Pin assignments (Basys 3)
+### Pin assignments (Nexys A7-100T)
 
 | Signal | Pin | Board label | Signal | Pin | Board label |
 | --- | --- | --- | --- | --- | --- |
-| `tx_mclk` | J1 | JA1 (D/A MCLK) | `rx_mclk` | H1 | JA7 (A/D MCLK) |
-| `tx_lrck` | L2 | JA2 (D/A LRCK) | `rx_lrck` | K2 | JA8 (A/D LRCK) |
-| `tx_sclk` | J2 | JA3 (D/A SCLK) | `rx_sclk` | H2 | JA9 (A/D SCLK) |
-| `tx_sdin` | G2 | JA4 (D/A SDIN) | `rx_sdout` | G3 | JA10 (A/D SDOUT) |
-| `sw[0]` | V17 | SW0: bypass | `btnC` | U18 | BTNC: reset |
-| `sw[1]` | V16 | SW1: cutoff bit 0 | `clk` | W5 | 100 MHz oscillator |
-| `sw[2]` | W16 | SW2: cutoff bit 1 | `led[15:0]`, `seg`, `an`, `dp` | see XDC | LEDs, 7-segment display |
+| `tx_mclk` | C17 | JA1 (D/A MCLK) | `rx_mclk` | D17 | JA7 (A/D MCLK) |
+| `tx_lrck` | D18 | JA2 (D/A LRCK) | `rx_lrck` | E17 | JA8 (A/D LRCK) |
+| `tx_sclk` | E18 | JA3 (D/A SCLK) | `rx_sclk` | F18 | JA9 (A/D SCLK) |
+| `tx_sdin` | G17 | JA4 (D/A SDIN) | `rx_sdout` | G18 | JA10 (A/D SDOUT) |
+| `sw[0]` | J15 | SW0: bypass | `btnC` | N17 | BTNC: reset |
+| `sw[1]` | L16 | SW1: cutoff bit 0 | `clk` | E3 | 100 MHz oscillator |
+| `sw[2]` | M13 | SW2: cutoff bit 1 | `led[15:0]`, `seg`, `an`, `dp` | see XDC | LEDs, 7-segment display |
 
 ## Step-by-step setup
 
@@ -207,7 +205,7 @@ Parameters: `N` (taps, 371), `DW`/`CW` (data and coefficient width, 16), `AW` (a
 
 - **Python 3** with NumPy and SciPy: `pip install numpy scipy`
 - **Icarus Verilog** for simulation: `sudo apt install iverilog` (Linux) or `brew install icarus-verilog` (macOS)
-- **AMD Vivado** (the free Standard edition supports the Artix-7 on the Basys 3)
+- **AMD Vivado** (the free Standard edition supports the Artix-7 on the Nexys A7-100T)
 
 ### 2. Generate the coefficients (optional)
 
@@ -229,33 +227,23 @@ set 3: fc=8000 ... stop=63.7 dB ...
 
 ### 3. Simulate
 
-Run the filter test, then the whole-system test (each takes a few minutes):
+From the extracted project root, run the filter test and then the whole-system test:
 
 ```bash
-python3 check_sim.py
+(cd fir_design && python3 check_sim.py)
 python3 check_top.py
 ```
 
-`check_sim.py` should report 0 mismatches for all four sets. `check_top.py` should end with `PASS`:
-
-```
-SW=001 (bypass): 1300 DAC words, latency 2 frames, mismatches 0, display 'bYP ', 16 LEDs lit
-    tones at DAC: 500 Hz -0.0 dB, 3 kHz +0.0 dB, 10 kHz -0.0 dB
-SW=000 (1 kHz): 1300 DAC words, latency 2 frames, mismatches 0, display '1000', 13 LEDs lit
-    tones at DAC: 500 Hz -0.0 dB, 3 kHz -80.0 dB, 10 kHz -81.4 dB
-SW=110 (8 kHz): 1300 DAC words, latency 2 frames, mismatches 0, display '8000', 15 LEDs lit
-    tones at DAC: 500 Hz -0.0 dB, 3 kHz +0.0 dB, 10 kHz -79.6 dB
-PASS
-```
-
-Don't go to hardware until both pass.
+The filter test should report zero mismatches for each of the four cutoffs. The
+whole-system test should report a separate `PASS` for bypass and for each
+cutoff, covering 892 stereo DAC frames across two runs per mode.
 
 ### 4. Build the bitstream in Vivado
 
-1. **Create a project:** File → Project → New → RTL Project. Part: `xc7a35tcpg236-1`, or select the Basys 3 board if its board files are installed.
-2. **Add design sources:** `top_basys3.v`, `clock_gen.v`, `i2s_codec.v`, `fir_serial.v`, `debounce.v`, `level_meter.v`, `seg7_display.v` and `fir_coeffs.mem`. Vivado picks up the `.mem` file when it is a design source; if synthesis can't find it, set `COEF_FILE` in `fir_serial.v` to its full path.
-3. **Add constraints:** `basys3_pmod_i2s2.xdc`.
-4. **Set the top module** to `top_basys3`. Do not add the testbench files to the design sources.
+1. **Create a project:** File → Project → New → RTL Project. Part: `xc7a100tcsg324-1`, or select the Nexys A7-100T board if its board files are installed.
+2. **Add design sources:** `top_nexys_a7.v`, `clock_gen.v`, `i2s_codec.v`, `fir_serial.v`, `debounce.v`, `level_meter.v`, `seg7_display.v` and `fir_coeffs.mem`. Vivado picks up the `.mem` file when it is a design source; if synthesis can't find it, set `COEF_FILE` in `fir_serial.v` to its full path.
+3. **Add constraints:** `nexys_a7_100t_pmod_i2s2.xdc`.
+4. **Set the top module** to `top_nexys_a7`. Do not add the testbench files to the design sources.
 5. **Run synthesis.** In the log, check that `$readmemh` read `fir_coeffs.mem` without a warning.
 6. **Run implementation**, then check the reports:
    - Timing: WNS must be positive (no failing paths at 98.3 MHz).
@@ -288,7 +276,7 @@ Don't go to hardware until both pass.
 | Test | Result |
 | --- | --- |
 | Filter alone (`check_sim.py`), 4 sets × 1,200 samples | 0 mismatches against the Python fixed-point model; full-scale overload saturates instead of wrapping |
-| Whole system over I2S (`check_top.py`), bypass, 1 kHz and 8 kHz | Bypass reproduces the input exactly; filtered output matches the model with 0 mismatches; tones in the stopband are down 79–81 dB; the display shows `bYP`, `1000` and `8000`; the LED count follows the output level |
+| Whole system over I2S (`check_top.py`), bypass and all four cutoffs | Both DAC channels, LED meter and display match expected values across two runs per mode. The four unused display digits are off. |
 | Hardware | Not yet built in Vivado or tested on a board |
 
 
