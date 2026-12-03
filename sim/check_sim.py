@@ -3,7 +3,8 @@
 
 Each test writes a stimulus file, runs sim/tb_fir.v in a Verilog simulator, and
 compares every output sample bit for bit against an integer model of the
-arithmetic (np.convolve on int64, rounding half up, saturation to 16 bits).
+arithmetic (design/fir_model.py: np.convolve on int64, rounding half up,
+saturation to 16 bits).
 The testbench also checks protocol rules and logs any violation.
 
 Examples (run from anywhere):
@@ -28,6 +29,8 @@ from pathlib import Path
 import numpy as np
 
 REPO = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO / "design"))
+from fir_model import load_coefficients, model  # noqa: E402  (the bit-exact model, shared with host/)
 RTL, COEFFS, SIM = REPO / "rtl", REPO / "coeffs", REPO / "sim"
 FS = 48_000
 
@@ -133,30 +136,6 @@ def pick_simulator(choice):
     if shutil.which("iverilog"):
         return Icarus()
     sys.exit("error: no simulator found: install Vivado (xsim) or Icarus Verilog")
-
-
-# --------------------------------------------------------------------------- model
-
-def load_coefficients(p):
-    words = [int(l, 16) for l in open(COEFFS / "fir_coeffs.mem") if l.strip()]
-    words = [w - (1 << 16) if w >= (1 << 15) else w for w in words]
-    n, stride = p["taps"], p["stride"]
-    return [np.array(words[s * stride: s * stride + n], dtype=np.int64) for s in range(p["nsets"])]
-
-
-def model(x, sets, H, cw, raw=False):
-    """Bit-exact output of the cores: per-sample coefficient set, round half up, saturate.
-    raw=True returns the full-precision sum instead (what FIR Compiler outputs)."""
-    x = np.asarray(x, dtype=np.int64)
-    sets = np.asarray(sets)
-    acc = np.zeros(len(x), dtype=np.int64)
-    for s in np.unique(sets):
-        y = np.convolve(x, H[s])[:len(x)]
-        acc[sets == s] = y[sets == s]
-    if raw:
-        return acc
-    r = (acc + (1 << (cw - 2))) >> (cw - 1)
-    return np.clip(r, -32768, 32767)
 
 
 # --------------------------------------------------------------------------- stimulus
@@ -433,7 +412,8 @@ def main(argv=None):
     p = json.load(open(COEFFS / "fir_params.json"))
     H = load_coefficients(p)
     sim = pick_simulator(args.sim)
-    tag = f"{args.core}_nch{args.nch}" + ("_netlist" if args.netlist else "")         + ("" if args.rtl_dir == RTL else "_" + args.rtl_dir.name)
+    tag = (f"{args.core}_nch{args.nch}" + ("_netlist" if args.netlist else "")
+           + ("" if args.rtl_dir == RTL else "_" + args.rtl_dir.name))
     build = build_root() / tag
     build.mkdir(parents=True, exist_ok=True)
     for f in COEFFS.glob("*.mem"):

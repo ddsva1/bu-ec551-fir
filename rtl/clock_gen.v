@@ -1,8 +1,9 @@
-// clock_gen.v - system clock and reset for the Basys 3 audio filter
+// clock_gen.v - system clock and reset for the audio filter (Nexys A7)
 //
 // MMCM: 100 MHz board oscillator x 7.25 / 7.375 = 98.305 MHz (VCO 725 MHz),
-// 4 x the codec's 24.576 MHz master clock (+11 ppm), so one 48 kHz audio frame
-// is exactly 2,048 system clocks.
+// 2,048 x 48 kHz (+11 ppm), so one 48 kHz audio frame is exactly 2,048 system
+// clocks, the microphone clock is clk / 32 = 3.072 MHz and the UART runs at
+// clk / 32 = 3.072 Mbaud.
 //
 // rst is synchronous to clk_out: it is held while the MMCM is not locked or
 // the reset button is pressed, and released on a clock edge two cycles later.
@@ -11,7 +12,7 @@
 // pass-through: the testbench then drives clk_in at 98.304 MHz directly.
 
 module clock_gen (
-    input  wire clk_in,     // 100 MHz oscillator (W5)
+    input  wire clk_in,     // 100 MHz oscillator (E3)
     input  wire btn_rst,    // reset button, active high, asynchronous
     output wire clk_out,    // 98.305 MHz system clock
     output wire locked,

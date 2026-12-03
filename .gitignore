@@ -13,3 +13,6 @@ xsim.dir/
 # Python
 __pycache__/
 *.pyc
+
+# Dashboard recordings (host/dashboard.py, Record WAV)
+recordings/

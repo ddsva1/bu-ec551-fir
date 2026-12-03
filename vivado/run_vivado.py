@@ -3,16 +3,17 @@
 
     python vivado/run_vivado.py synth --core serial      # synthesis checks + netlist simulation
     python vivado/run_vivado.py synth --core sym --nch 2
-    python vivado/run_vivado.py bitstream                 # board bitstream (STEREO=1)
-    python vivado/run_vivado.py bitstream --stereo 0      # mono fallback build
+    python vivado/run_vivado.py bitstream                 # Nexys A7-100T bitstream
+    python vivado/run_vivado.py bitstream --generic MIC_SAMPLE_PHASE=0   # a parameter changed
+    python vivado/run_vivado.py program                   # load it into the board (USB, JTAG)
     python vivado/run_vivado.py bench                     # comparison with Xilinx FIR Compiler
 
-synth: out-of-context synthesis, place and route of one core on the Basys 3's
-part (xc7a35tcpg236-1) at the board clock (98.304 MHz). Fails unless the core
+synth: out-of-context synthesis, place and route of one core on the Nexys A7's
+part (xc7a100tcsg324-1) at the board clock (98.304 MHz). Fails unless the core
 uses exactly one DSP48 slice, the expected block RAMs and no LUT RAM, and meets
 timing. It then reruns the simulation tests on the post-synthesis netlist.
 
-bitstream: full build of rtl/top_basys3.v with constraints/basys3_pmod_i2s2.xdc.
+bitstream: full build of rtl/top_nexys_a7.v with constraints/nexys_a7_100t.xdc.
 Fails unless timing is met and DRC is clean.
 
 bench: builds our cores and FIR Compiler v7.2 from the same coefficients, checks
@@ -37,7 +38,7 @@ VIV = REPO / "vivado"
 sys.path.insert(0, str(REPO / "sim"))
 import check_sim  # noqa: E402  (shared helpers: Vivado discovery, model, simulators)
 
-PART = "xc7a35tcpg236-1"
+PART = "xc7a100tcsg324-1"     # Nexys A7-100T
 BOARD_PERIOD = 10.173          # ns, 98.304 MHz
 FMAX_PERIOD = 3.0              # ns, target for the maximum-clock runs in bench
 
@@ -158,19 +159,21 @@ def cmd_synth(a):
     return 1 if fails else 0
 
 
-TOP_RTL = ["top_basys3.v", "clock_gen.v", "i2s_codec.v", "debounce.v", "level_meter.v",
-           "seg7_display.v", "fir_serial.v", "fir_sym.v", "fir_axis.v"]
+TOP = "top_nexys_a7"
+TOP_RTL = ["top_nexys_a7.v", "clock_gen.v", "frame_timer.v", "debounce.v", "pdm_mic.v",
+           "uart_rx.v", "uart_tx.v", "host_in.v", "host_out.v", "fir_sym.v", "fir_axis.v",
+           "audio_pwm.v", "level_meter.v", "seg7_display.v"]
 
 
 def cmd_bitstream(a):
-    name = f"top_basys3_stereo{a.stereo}"
-    build = build_root() / f"bitstream_stereo{a.stereo}"
+    name = TOP
+    build = build_root() / "bitstream"
     settings = dict(sources=tcl_list([REPO / "rtl" / f for f in TOP_RTL]),
                     mems=tcl_list((REPO / "coeffs").glob("*.mem")),
-                    xdc=tcl_path(REPO / "constraints" / "basys3_pmod_i2s2.xdc"),
-                    incdirs=tcl_path(REPO / "coeffs"), generics=f"[list STEREO={a.stereo}]",
-                    part=PART, bitname=name)
-    print(f"building {name}.bit for {PART} ...")
+                    xdc=tcl_path(REPO / "constraints" / "nexys_a7_100t.xdc"),
+                    incdirs=tcl_path(REPO / "coeffs"), generics="[list " + " ".join(a.generic) + "]",
+                    part=PART, top=TOP, bitname=name)
+    print(f"building {name}.bit for {PART}" + (f" with {' '.join(a.generic)}" if a.generic else "") + " ...")
     _, secs = run_vivado(build, VIV / "build_bitstream.tcl", settings)
     rep = json.load(open(build / "report.json"))
     rep["lut"], rep["ff"], rep["lut_mem"] = utilization(build)
@@ -192,6 +195,27 @@ def cmd_bitstream(a):
     print(f"  reports:   {build}")
     print("PASS" if not fails else "FAIL")
     return 1 if fails else 0
+
+
+def cmd_program(a):
+    bit = Path(a.bit) if a.bit else build_root() / "bitstream" / f"{TOP}.bit"
+    if not bit.exists():
+        sys.exit(f"error: no bitstream at {bit} (run: python vivado/run_vivado.py bitstream)")
+    build = build_root() / "program"
+    print(f"programming the board with {bit} ...")
+    _, secs = run_vivado(build, VIV / "program_board.tcl",
+                         dict(bit=tcl_path(bit), part_glob=PART.split("csg")[0] + "*"))
+    res = (build / "program.txt").read_text().split()
+    if res and res[0] == "ok":
+        print(f"  programmed {res[1]} [{secs:.0f} s]")
+        print("PASS")
+        return 0
+    if res and res[0] == "no_board":
+        print("  FAIL: no board found: plug it into the PROG UART port, switch it on, and check the "
+              "cable driver (Vivado's install includes it)")
+    else:
+        print(f"  FAIL: no {PART} on the JTAG chain (found: {' '.join(res[1:]) or 'nothing'})")
+    return 1
 
 
 # ---------------------------------------------------------------- bench
@@ -415,12 +439,15 @@ def main(argv=None):
     s.add_argument("--core", choices=list(CORES), default="serial")
     s.add_argument("--nch", type=int, help="channels (sym/axis)")
     s.add_argument("--no-netlist-sim", action="store_true")
-    b = sub.add_parser("bitstream", help="board bitstream for top_basys3")
-    b.add_argument("--stereo", type=int, choices=[0, 1], default=1)
+    b = sub.add_parser("bitstream", help="board bitstream for the Nexys A7-100T (top_nexys_a7)")
+    b.add_argument("--generic", action="append", default=[], metavar="NAME=VALUE",
+                   help="override a top_nexys_a7 parameter, e.g. MIC_SAMPLE_PHASE=0 (repeatable)")
+    g = sub.add_parser("program", help="load the bitstream into the board over USB (JTAG)")
+    g.add_argument("--bit", help="bitstream to load (default: the one `bitstream` built)")
     c = sub.add_parser("bench", help="compare with Xilinx FIR Compiler; writes docs/bench_results.md")
     c.add_argument("--no-fmax", action="store_true", help="skip the maximum-clock runs")
     a = ap.parse_args(argv)
-    return {"synth": cmd_synth, "bitstream": cmd_bitstream, "bench": cmd_bench}[a.cmd](a)
+    return {"synth": cmd_synth, "bitstream": cmd_bitstream, "program": cmd_program, "bench": cmd_bench}[a.cmd](a)
 
 
 if __name__ == "__main__":

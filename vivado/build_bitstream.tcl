@@ -1,7 +1,7 @@
-# build_bitstream.tcl - full build of rtl/top_basys3.v for the Basys 3 (non-project flow).
+# build_bitstream.tcl - full build of the board top level (non-project flow).
 #
 # Run by vivado/run_vivado.py, which writes args.tcl into the build folder (the
-# current directory) with: sources, mems, xdc, incdirs, generics, part, bitname.
+# current directory) with: sources, mems, xdc, incdirs, generics, part, top, bitname.
 # Results: <bitname>.bit, report.json, util.rpt, timing.rpt, drc.rpt.
 
 source args.tcl
@@ -13,7 +13,7 @@ read_xdc [list $xdc]
 
 set gopts {}
 foreach g $generics { lappend gopts -generic $g }
-synth_design -top top_basys3 -part $part -include_dirs [list $incdirs] {*}$gopts
+synth_design -top $top -part $part -include_dirs [list $incdirs] {*}$gopts
 opt_design
 place_design
 phys_opt_design

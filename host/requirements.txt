@@ -1,0 +1,7 @@
+# Laptop software for the FIR filter board: pip install -r host/requirements.txt
+pyserial>=3.5        # the board's USB-UART
+numpy>=1.24
+scipy>=1.10          # WAV files, resampling
+pyqtgraph>=0.13      # dashboard plots
+PyQt6>=6.5           # dashboard window
+sounddevice>=0.4     # dashboard: play on the laptop, laptop microphone as a source

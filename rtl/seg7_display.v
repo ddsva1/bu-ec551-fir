@@ -1,34 +1,41 @@
-// seg7_display.v - 4-digit 7-segment display for the audio filter
+// seg7_display.v - 7-segment display for the audio filter (4 or 8 digits)
 //
-// Shows the selected cutoff in Hz (FIR_CUTOFF_0..3 from fir_params.vh, so it
-// follows design/fir_design.py), or "bYP " in bypass. Cutoffs of 10 kHz and
-// above are shown in kHz with one decimal, e.g. 12500 -> " 12.5".
-// The rightmost decimal point lights when the filter has dropped a sample
-// (overrun).
+// Right four digits: the selected cutoff in Hz (FIR_CUTOFF_0..3 from
+// fir_params.vh, so they follow design/fir_design.py), or "bYP " in bypass.
+// Cutoffs of 10 kHz and above are shown in kHz with one decimal (" 12.5").
+// Left four digits (NDIG = 8, the Nexys A7): the input source, "nIC " for the
+// on-board microphone or "PC  " for audio from the laptop.
+// The rightmost decimal point lights while err is high.
 //
-// The Basys 3 display is multiplexed: one digit is lit at a time, each for
-// 2^(REFRESH_BITS-2) clocks (default 2^16 = 0.67 ms at 98.304 MHz, so the
-// whole display refreshes at 375 Hz). Segments and anodes are active low;
-// an[3] is the leftmost digit; seg[0..6] = segments a..g.
+// The display is multiplexed: one digit is lit at a time, each for
+// 2^(REFRESH_BITS - log2(NDIG)) clocks (8 digits: 2^15 = 0.33 ms at
+// 98.304 MHz, the whole display 375 times a second). Segments and anodes are
+// active low; an[0] is the rightmost digit; seg[0..6] = segments a..g.
 
 `include "fir_params.vh"
 
 module seg7_display #(
-    parameter integer REFRESH_BITS = 18
+    parameter integer REFRESH_BITS = 18,
+    parameter integer NDIG         = 8        // 4 or 8
 ) (
-    input  wire       clk,
-    input  wire       rst,
-    input  wire       bypass,
-    input  wire [1:0] set_sel,
-    input  wire       overrun,
-    output reg  [6:0] seg,
-    output reg        dp,
-    output reg  [3:0] an
+    input  wire            clk,
+    input  wire            rst,
+    input  wire            bypass,
+    input  wire [1:0]      set_sel,
+    input  wire            src_laptop,
+    input  wire            err,
+    output reg  [6:0]      seg,
+    output reg             dp,
+    output reg  [NDIG-1:0] an
 );
-    localparam [3:0] C_B = 4'hA, C_Y = 4'hB, C_P = 4'hC, C_BLANK = 4'hF;
+    localparam integer DW = (NDIG > 4) ? 3 : 2;   // digit counter bits
 
-    // Character for digit position pos (3 = leftmost) of a cutoff in Hz
-    function [3:0] cutoff_char(input integer v, input integer pos);
+    // 5-bit character codes: 0..9 digits, then letters
+    localparam [4:0] C_B = 5'd10, C_Y = 5'd11, C_P = 5'd12, C_N = 5'd13, C_I = 5'd14,
+                     C_C = 5'd15, C_BLANK = 5'd31;
+
+    // Character for digit position pos (3 = leftmost of the cutoff) of a cutoff in Hz
+    function [4:0] cutoff_char(input integer v, input integer pos);
         integer t;
         begin
             if (v < 10000) begin
@@ -42,60 +49,63 @@ module seg7_display #(
         end
     endfunction
 
-    function [15:0] cutoff_chars(input integer v);
+    function [19:0] cutoff_chars(input integer v);
         cutoff_chars = {cutoff_char(v, 3), cutoff_char(v, 2), cutoff_char(v, 1), cutoff_char(v, 0)};
     endfunction
 
-    localparam [15:0] CH0 = cutoff_chars(`FIR_CUTOFF_0);
-    localparam [15:0] CH1 = cutoff_chars(`FIR_CUTOFF_1);
-    localparam [15:0] CH2 = cutoff_chars(`FIR_CUTOFF_2);
-    localparam [15:0] CH3 = cutoff_chars(`FIR_CUTOFF_3);
+    localparam [19:0] CH0 = cutoff_chars(`FIR_CUTOFF_0);
+    localparam [19:0] CH1 = cutoff_chars(`FIR_CUTOFF_1);
+    localparam [19:0] CH2 = cutoff_chars(`FIR_CUTOFF_2);
+    localparam [19:0] CH3 = cutoff_chars(`FIR_CUTOFF_3);
     // decimal point after the units of kHz (digit 1) for cutoffs >= 10 kHz
     localparam [3:0] KHZ = {`FIR_CUTOFF_3 >= 10000, `FIR_CUTOFF_2 >= 10000,
                             `FIR_CUTOFF_1 >= 10000, `FIR_CUTOFF_0 >= 10000};
 
-    function [6:0] segments(input [3:0] c);   // active low, {g,f,e,d,c,b,a}
+    function [6:0] segments(input [4:0] c);   // active low, {g,f,e,d,c,b,a}
         case (c)
-            4'd0: segments = 7'b1000000;  4'd1: segments = 7'b1111001;
-            4'd2: segments = 7'b0100100;  4'd3: segments = 7'b0110000;
-            4'd4: segments = 7'b0011001;  4'd5: segments = 7'b0010010;
-            4'd6: segments = 7'b0000010;  4'd7: segments = 7'b1111000;
-            4'd8: segments = 7'b0000000;  4'd9: segments = 7'b0010000;
+            5'd0: segments = 7'b1000000;  5'd1: segments = 7'b1111001;
+            5'd2: segments = 7'b0100100;  5'd3: segments = 7'b0110000;
+            5'd4: segments = 7'b0011001;  5'd5: segments = 7'b0010010;
+            5'd6: segments = 7'b0000010;  5'd7: segments = 7'b1111000;
+            5'd8: segments = 7'b0000000;  5'd9: segments = 7'b0010000;
             C_B:  segments = 7'b0000011;  C_Y:  segments = 7'b0010001;
-            C_P:  segments = 7'b0001100;  default: segments = 7'b1111111;
+            C_P:  segments = 7'b0001100;  C_N:  segments = 7'b0101011;
+            C_I:  segments = 7'b1001111;  C_C:  segments = 7'b1000110;
+            default: segments = 7'b1111111;
         endcase
     endfunction
 
     reg  [REFRESH_BITS-1:0] cnt;
-    wire [1:0]  digit = cnt[REFRESH_BITS-1 -: 2];
-    reg  [15:0] chars;
-    reg         khz;
+    wire [DW-1:0] digit = cnt[REFRESH_BITS-1 -: DW];
+    reg  [39:0]   chars;                       // digit 7 .. digit 0, 5 bits each
+    reg           khz;
 
     always @(*) begin
         case (set_sel)
-            2'd0: chars = CH0;
-            2'd1: chars = CH1;
-            2'd2: chars = CH2;
-            default: chars = CH3;
+            2'd0: chars[19:0] = CH0;
+            2'd1: chars[19:0] = CH1;
+            2'd2: chars[19:0] = CH2;
+            default: chars[19:0] = CH3;
         endcase
         khz = KHZ[set_sel];
         if (bypass) begin
-            chars = {C_B, C_Y, C_P, C_BLANK};
-            khz   = 1'b0;
+            chars[19:0] = {C_B, C_Y, C_P, C_BLANK};
+            khz         = 1'b0;
         end
+        chars[39:20] = src_laptop ? {C_P, C_C, C_BLANK, C_BLANK} : {C_N, C_I, C_C, C_BLANK};
     end
 
     always @(posedge clk) begin
         if (rst) begin
             cnt <= 0;
-            an  <= 4'b1111;
+            an  <= {NDIG{1'b1}};
             seg <= 7'b1111111;
             dp  <= 1'b1;
         end else begin
             cnt <= cnt + 1'b1;
-            an  <= ~(4'b0001 << digit);
-            seg <= segments(chars[digit*4 +: 4]);
-            dp  <= ~((digit == 2'd1 && khz) || (digit == 2'd0 && overrun));
+            an  <= ~({{(NDIG-1){1'b0}}, 1'b1} << digit);
+            seg <= segments(chars[digit*5 +: 5]);
+            dp  <= ~((digit == 1 && khz) || (digit == 0 && err));
         end
     end
 endmodule
