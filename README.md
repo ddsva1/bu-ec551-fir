@@ -301,3 +301,5 @@ Don't go to hardware until both pass.
 5. Rebuild the bitstream.
 
 A narrower transition band needs more taps: halving it to 250 Hz roughly doubles the count to about 740. That needs 1,024-word slots (`LW = 10`), but still fits easily in the 2,048 clocks available per sample. If you also change the display values, edit `seg7_display.v`.
+
+If unsure what to change if fixing one parameter, use `para-suggest.py` to suggest typical values and calculate interrelated variables (for example: FS and tap count, the latter of which has to be odd).
