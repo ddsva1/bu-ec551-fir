@@ -82,26 +82,39 @@ class Ring:
 
 class Player:
     """Plays a stream of 48 kHz samples on the laptop's default output device.
-    The board's clock and the sound card's differ slightly; the buffer is kept
-    between about 40 and 250 ms by dropping or padding."""
+    Samples arrive in bursts: a plot redraw holds Python's GIL for up to a few hundred
+    ms on a high-DPI screen, and the reader thread and this callback both wait for it.
+    So both buffers are generous: playback starts with START of audio queued, the sound
+    card keeps LATENCY of its own, and a burst may queue up to CAP. That puts the sound
+    about 0.5 s behind the board. (With 40 ms / low latency it cut out several times a
+    minute.)
+
+    On average slightly fewer samples arrive than the sound card plays: the USB serial
+    driver loses about 0.05-0.3% of them, and the two clocks differ a little. Left alone,
+    the queue drains and runs dry about once a minute. So each block is resampled by up
+    to MAX_TRIM (normally ~0.3%, inaudible) to hold the queue's smoothed level at START."""
+
+    START, CAP, LATENCY, BLOCK = FS * 250 // 1000, FS * 600 // 1000, 0.25, 1024
+    GAIN, MAX_TRIM, SMOOTH = 0.03, 0.01, 0.01        # SMOOTH: per block, ~2 s time constant
 
     def __init__(self):
         import sounddevice as sd
         self.q = deque()
         self.count = 0
+        self.level = None                            # smoothed queue level, samples
         self.lock = threading.Lock()
         self.started = False
-        self.stream = sd.OutputStream(samplerate=FS, channels=1, dtype="int16", blocksize=480,
-                                      latency="low", callback=self._cb)
+        self.stream = sd.OutputStream(samplerate=FS, channels=1, dtype="int16", blocksize=self.BLOCK,
+                                      latency=self.LATENCY, callback=self._cb)
         self.stream.start()
 
     def push(self, samples):
         with self.lock:
             self.q.append(np.asarray(samples, dtype=np.int16))
             self.count += len(samples)
-            while self.count > FS // 4 and self.q:          # too far behind: drop the oldest
+            while self.count > self.CAP and self.q:         # too far behind: drop the oldest
                 self.count -= len(self.q.popleft())
-            if not self.started and self.count >= FS // 25:
+            if not self.started and self.count >= self.START:
                 self.started = True
 
     def _cb(self, out, frames, t, status):
@@ -109,19 +122,33 @@ class Player:
         with self.lock:
             if not self.started:
                 return
+            # take slightly more or fewer than `frames` samples to steer the queue to START
+            self.level = self.count if self.level is None else \
+                self.level + self.SMOOTH * (self.count - self.level)
+            trim = np.clip(self.GAIN * (self.level - self.START) / self.START, -self.MAX_TRIM, self.MAX_TRIM)
+            need = frames + int(round(frames * trim))
+            buf = np.empty(need, dtype=np.int16)
             got = 0
-            while got < frames and self.q:
+            while got < need and self.q:
                 a = self.q[0]
-                take = min(frames - got, len(a))
-                out[got:got + take, 0] = a[:take]
+                take = min(need - got, len(a))
+                buf[got:got + take] = a[:take]
                 got += take
                 if take == len(a):
                     self.q.popleft()
                 else:
                     self.q[0] = a[take:]
             self.count -= got
-            if got < frames:                                 # ran dry: refill before playing again
+            if got < need:                                   # ran dry: refill before playing again
+                out[:got, 0] = buf[:got][:frames]
                 self.started = False
+                self.level = None
+                return
+            if need == frames:
+                out[:, 0] = buf
+            else:                                            # linear-interpolation resample
+                pos = np.linspace(0, need - 1, frames)
+                out[:, 0] = np.round(np.interp(pos, np.arange(need), buf)).astype(np.int16)
 
     def close(self):
         self.stream.stop()
@@ -398,7 +425,8 @@ def build_app(args):
             self.cb_source = QtWidgets.QComboBox()
             self.cb_source.addItems(["Tone 1 kHz + 5 kHz", "Sweep 50 Hz - 20 kHz", "Noise",
                                      "WAV file...", "Laptop microphone"])
-            self.cb_source.currentIndexChanged.connect(self._pick_source)
+            self.src_index = 0                       # the entry actually in use
+            self.cb_source.activated.connect(self._pick_source)   # fires even when re-picking the same entry
             f.addRow(self.cb_source)
             self.v_ahead = value(f, "Buffered ahead")
             self.v_srcinfo = value(f, "Source")
@@ -441,10 +469,10 @@ def build_app(args):
 
         # ---- controls
         def _pick_source(self, i):
-            if self.mic is not None:
-                self.mic.close()
-                self.mic = None
-            src, info = None, ""
+            def keep_old():                          # show the source that is really still playing
+                self.cb_source.setCurrentIndex(self.src_index)
+
+            src, info, mic = None, "", None
             try:
                 if i == 0:
                     src, info = fl.ToneSource((1000.0, 5000.0), (0.3, 0.1)), "tone"
@@ -455,16 +483,25 @@ def build_app(args):
                 elif i == 3:
                     path, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Audio file", "", "WAV files (*.wav)")
                     if not path:
+                        keep_old()
                         return
-                    src, info = fl.WavSource(path, loop=True), Path(path).name + " (looping)"
+                    src = fl.WavSource(path, loop=True)
+                    info = f"{Path(path).name} ({len(src.samples) / FS:.0f} s, looping)"
                 else:
-                    self.mic = MicSource()
-                    src, info = self.mic, "laptop mic (use headphones: speakers feed back)"
+                    mic = MicSource()
+                    src, info = mic, "laptop mic (use headphones: speakers feed back)"
             except Exception as e:                                   # no audio device, bad file
+                keep_old()
                 self.status.setText(f"Source not changed: {e}")
+                QtWidgets.QMessageBox.warning(self, "Source not changed", str(e))
                 return
+            if self.mic is not None:                                 # only now drop the old mic
+                self.mic.close()
+            self.mic = mic
             self.link.source = src
+            self.src_index = i
             self.v_srcinfo.setText(info)
+            self.status.setText(f"Laptop audio: {info}. The board plays it when SW3 is up.")
 
         def _pick_play(self, i):
             what = [None, "output", "input", "expected"][i]

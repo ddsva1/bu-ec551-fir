@@ -35,7 +35,7 @@ module top_nexys_a7 #(
     parameter integer REFRESH_BITS     = 18,
     parameter integer METER_WINDOW     = 1024,
     parameter integer MIC_SAMPLE_PHASE = 16,
-    parameter integer HOST_FIFO_LOG2   = 12,      // 4,096-sample laptop FIFO
+    parameter integer HOST_FIFO_LOG2   = 14,      // 16,384-sample laptop FIFO (341 ms: rides out USB stalls)
     parameter integer HOST_START_LEVEL = 1024,    // samples buffered before playback starts
     parameter integer ERR_HOLD_FRAMES  = 24000,   // error decimal point stays lit 0.5 s
     parameter integer CLKS_PER_BIT     = 32       // UART: 3.072 Mbaud

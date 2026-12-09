@@ -78,7 +78,7 @@ All of these work with either input, at the same time.
 | --- | --- |
 | Board's headphone jack | Mono, always on. Headphones or a powered speaker |
 | Live dashboard on the laptop | Every input and output sample is streamed back to the laptop and plotted against the Python model's prediction (below) |
-| Laptop speakers or headphones | Dashboard **Play**: the output, the input or the expected output, about 0.1–0.25 s behind the board |
+| Laptop speakers or headphones | Dashboard **Play**: the output, the input or the expected output, about 0.5 s behind the board. The buffer is deliberately large, so that plot redraws can't make it cut out, and it is kept at a steady level by resampling by a fraction of a percent, which absorbs the samples the USB driver loses |
 | WAV recordings | Dashboard **Record WAV**, or `run_file.py` (below) |
 
 **The dashboard:**
@@ -165,7 +165,7 @@ flowchart LR
 
     subgraph FPGA["<b>Nexys A7-100T FPGA</b><br/>top_nexys_a7.v"]
         PDM["<b>pdm_mic</b><br/>CIC ÷ 64, DC block,<br/>gain 0–36 dB"]
-        HIN["<b>host_in</b><br/>uart_rx, 4,096-sample<br/>FIFO (block RAM)"]
+        HIN["<b>host_in</b><br/>uart_rx, 16,384-sample<br/>FIFO (block RAM)"]
         SEL{{"<b>Source</b><br/>mic or laptop"}}
         FIR["<b>fir_axis · fir_sym</b><br/>371-tap low-pass<br/>1 channel, 1 DSP slice<br/>with pre-adder"]
         ROM[("<b>Coefficient ROM</b><br/>4 sets × 186 taps<br/>(symmetric: half stored)<br/>fir_coeffs_sym.mem")]
@@ -274,7 +274,7 @@ The source is [`docs/system_diagram.mmd`](docs/system_diagram.mmd). The image [`
 
 Two latencies:
 - **Microphone to headphones:** one frame (21 µs), plus the filter's 3.85 ms group delay in filtered mode.
-- **Laptop to board:** the laptop keeps 43 ms of audio buffered on the board (see below).
+- **Laptop to board:** the laptop keeps 171 ms of audio buffered on the board (see below).
 
 `clock_gen` makes the 98.304 MHz system clock from the 100 MHz oscillator and holds everything in reset until it is stable. After a reset the filter spends about 512 clocks clearing its memory, so the first frame produces no output.
 
@@ -322,14 +322,16 @@ The packet carries the set and bypass setting the sample actually used. So the l
 
 The laptop locks on after 8 packets in a row with a sync byte six bytes apart and the 6-bit sequence number counting up. After that it counts lost packets and the times it had to re-lock.
 
-**Lost bytes on the laptop side.** Windows' USB serial driver occasionally drops a short run of bytes (seen every few seconds at this rate, more often while the dashboard redraws). The parser therefore trusts a packet only once the next packet's sync byte and sequence number confirm it, and drops the packet just before any break. A damaged packet is never decoded, and the outputs that depend on it are left unchecked rather than counted as mismatches. The sequence number is 6 bits (mod 64) so that a loss which happens to keep the sync bytes aligned (any multiple of 6 bytes) is still caught. Setting the COM port's FTDI latency timer to 1 ms (Device Manager → Port Settings → Advanced) makes these losses rarer.
+**Lost bytes on the laptop side.** Windows' USB serial driver occasionally drops a short run of bytes (seen every few seconds at this rate, more often while the dashboard redraws). The parser therefore trusts a packet only once the next packet's sync byte and sequence number confirm it, and drops the packet just before any break. A damaged packet is never decoded, and the outputs that depend on it are left unchecked rather than counted as mismatches. The sequence number is 6 bits (mod 64) so that a loss which happens to keep the sync bytes aligned (any multiple of 6 bytes) is still caught. The count of lost packets is modulo 64, so a long run (they reach several hundred packets) is under-counted. Nothing depends on the exact count: the bit-exact check restarts after any break, and the laptop's pacing finds the true size of each loss by matching samples (below). Setting the COM port's FTDI latency timer to 1 ms (Device Manager → Port Settings → Advanced) makes these losses rarer.
 
 **Laptop → board (SW3 up):** one 4-byte packet per sample: `0x5A`, a sequence number (8 bits), and the sample (big-endian). That is 192 kB/s.
 
-- **FIFO:** samples go into a 4,096-sample FIFO in block RAM. Each frame takes one, so the **board's clock sets the sample rate**, as a sound card's crystal would.
-- **Pacing:** the laptop keeps (samples sent − samples taken) at 2,048 (43 ms), counting status bit 2. Its sending therefore follows the board's clock exactly, with no drift, and the FIFO never overflows.
+- **FIFO:** samples go into a 16,384-sample (341 ms) FIFO in block RAM. Each frame takes one, so the **board's clock sets the sample rate**, as a sound card's crystal would.
+- **Pacing:** the laptop keeps (samples sent − samples taken) at 8,192 (171 ms). Its sending therefore follows the board's clock exactly, with no drift, and the FIFO never overflows.
+  - **Why so much:** Windows' USB serial link stalls for up to about 100 ms now and then, in both directions at once. With 43 ms queued (the first version), the board ran dry every few seconds.
+  - **Counting what the board took:** the laptop doesn't just count status bit 2. Lost bytes (in either direction) would make that count drift, and the laptop would send too little. Instead it matches the x values the board sends back (each is a sample it took) against the samples it sent, and a jump in the match is a run of lost samples. The dashboard's 1 kHz + 5 kHz tone carries a 1-LSB dither (−96 dB) so that it never repeats exactly, which keeps the match unambiguous.
 - **Start of playback:** playback starts once 1,024 samples are waiting.
-- **Running dry:** if the FIFO runs dry (the laptop stalled for more than 43 ms), the board plays silence, flags an error, and waits for 1,024 samples again.
+- **Running dry:** if the FIFO runs dry (the laptop stalled for more than 171 ms), the board plays silence, flags an error, and waits for 1,024 samples again.
 - **Error flag:** a wrong sequence number or a bad stop bit is also flagged.
 - **Switching back:** selecting the microphone empties the FIFO.
 
@@ -661,7 +663,7 @@ It fails unless timing is met (setup and hold) and there are no DRC errors or cr
 
 | Build | LUT | FF | DSP48 | Block RAM | MMCM | Setup slack | Hold slack |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `top_nexys_a7` | 941 | 1,057 | 1 | 2 RAMB18 (filter) + 2 RAMB36 (laptop FIFO) | 1 | +2.006 ns | +0.092 ns |
+| `top_nexys_a7` | 959 | 1,067 | 1 | 2 RAMB18 (filter) + 8 RAMB36 (laptop FIFO) | 1 | +2.237 ns | +0.080 ns |
 
 LUT and FF are Vivado's utilization figures (Slice LUTs, Slice Registers) for the whole design. The Nexys A7-100T's FPGA has 63,400 LUTs and 126,800 flip-flops, so the design uses under 2% of it.
 
@@ -694,25 +696,25 @@ From here, see [Features and controls](#features-and-controls) for what the boar
 - **Settings:** the same 4 switchable sets, 16-bit data and coefficients, and the board's sample rate.
 - **Implementation:** every design is implemented out of context on the board's part.
 - **Simulation:** one testbench (`sim/tb_bench.v`) drives all the AXI4-Stream designs, and every output is compared with the Python model.
-- **Output:** it writes [`docs/bench_results.md`](docs/bench_results.md). The run takes about 40 minutes.
+- **Output:** it writes [`docs/bench_results.md`](docs/bench_results.md). The run takes about 1.5 hours (`--no-fmax` skips the maximum-clock runs).
 
-These results were measured on the Basys 3's part (`xc7a35tcpg236-1`) before the move to the Nexys A7; the cores themselves have not changed. The synthesis checks on the Nexys A7's part give the same LUT, FF, DSP and block RAM counts.
+Results on the Nexys A7-100T's part (`xc7a100tcsg324-1`):
 
 | Design | Ch | Interface | Symmetry used | LUT | FF | DSP48 | BRAM (18K) | Fmax (est.) | Clocks per sample | Latency (clocks) | Bit-exact |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| `fir_serial` | 1 | strobe | no | 92 | 73 | 1 | 3 | 233 MHz | 376 | 376 | yes |
-| FIR Compiler, non-symmetric | 1 | AXI4-Stream | no | 74 | 178 | 1 | 2 | 403 MHz | 371 | 383 | yes |
-| `fir_sym` | 1 | strobe | yes | 105 | 76 | 1 | 2 | 245 MHz | 192 | 192 | yes |
-| `fir_axis` | 1 | AXI4-Stream | yes | 105 | 94 | 1 | 2 | 229 MHz | 193 | 193 | yes |
-| FIR Compiler, symmetric | 1 | AXI4-Stream | yes | 69 | 180 | 1 | 2 | 376 MHz | 186 | 198 | yes |
-| `fir_axis` | 2 | AXI4-Stream | yes | 121 | 107 | 1 | 2 | 239 MHz | 193 | 193 | yes |
-| FIR Compiler, symmetric | 2 | AXI4-Stream | yes | 73 | 206 | 1 | 2 | 388 MHz | 186 | 198 | yes |
+| `fir_serial` | 1 | strobe | no | 92 | 73 | 1 | 3 | 232 MHz | 376 | 376 | yes |
+| FIR Compiler, non-symmetric | 1 | AXI4-Stream | no | 74 | 178 | 1 | 2 | 384 MHz | 371 | 383 | yes |
+| `fir_sym` | 1 | strobe | yes | 105 | 76 | 1 | 2 | 241 MHz | 192 | 192 | yes |
+| `fir_axis` | 1 | AXI4-Stream | yes | 104 | 94 | 1 | 2 | 234 MHz | 193 | 193 | yes |
+| FIR Compiler, symmetric | 1 | AXI4-Stream | yes | 69 | 180 | 1 | 2 | 365 MHz | 186 | 198 | yes |
+| `fir_axis` | 2 | AXI4-Stream | yes | 121 | 107 | 1 | 2 | 234 MHz | 193 | 193 | yes |
+| FIR Compiler, symmetric | 2 | AXI4-Stream | yes | 74 | 206 | 1 | 2 | 330 MHz | 186 | 198 | yes |
 
 What it shows:
 
 - **Even:** the same DSP and block RAM count (except `fir_serial`, whose ROM takes a RAMB36 because it stores every tap), and the same results bit for bit.
 - **Ours better:** our cores use about half the flip-flops and have slightly lower latency, and they saturate the output.
-- **FIR Compiler better:** it uses 30–40% fewer LUTs, reaches a much higher clock (about 380–400 MHz against 230–245 MHz) through deeper pipelining, and takes 186 clocks per sample to our 193.
+- **FIR Compiler better:** it uses 20–40% fewer LUTs, reaches a much higher clock (about 330–385 MHz against 230–240 MHz) through deeper pipelining, and takes 186 clocks per sample to our 193.
 - **For this board:** at 98.3 MHz and 48 kHz none of the speed differences matter (2,048 clocks per sample are available).
 - **Closing the gap:** the main ways are deeper pipelining of the address and control logic, and sizing the accumulator from the coefficients as FIR Compiler does (33 bits here, against our general-purpose 40).
 

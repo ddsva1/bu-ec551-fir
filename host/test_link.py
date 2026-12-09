@@ -123,7 +123,23 @@ def test_pacer():
     b = fl.Block.concat([blk(False, [0] * 2), blk(True, [0, 1, 1])])       # switched within a block
     pc.update(b)
     assert pc.active and pc.taken == 2 and pc.want() == 102
-    return "target kept; restarts per laptop session"
+
+    # lost samples, both ways, are found by matching x against the samples sent
+    pc = fl.Pacer(target=3000)
+    pc.update(blk(True, [0]))
+    sent = fl.SweepSource().read(3000)
+    pc.record(sent)
+
+    def echo(x):
+        n = len(x)
+        z = np.zeros(n, dtype=np.int64)
+        return fl.Block(np.asarray(x, np.int64), z, z, np.zeros(n, bool), np.ones(n, bool),
+                        np.zeros(n, bool), np.ones(n, bool), np.zeros(n, bool))
+    pc.update(echo(sent[:500]))
+    pc.update(echo(sent[777:1200]))          # 277 packets lost on the way back (277 % 64 = 21)
+    pc.update(echo(sent[1250:1600]))         # 50 samples that never reached the board
+    assert pc.taken == 1600 and pc.skipped == 327, (pc.taken, pc.skipped)
+    return "target kept; restarts per laptop session; lost runs of 277 and 50 samples found by matching x"
 
 
 def test_streaming():

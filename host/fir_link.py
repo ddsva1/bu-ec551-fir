@@ -12,8 +12,9 @@ x is the filter's input sample and y the output for that same sample (both
 signed 16-bit). In laptop mode the laptop sends one 4-byte packet per sample:
     0x5A, sequence number (8 bits), sample high, sample low
 The board's clock sets the pace: the laptop keeps (samples sent - samples the
-board has taken, status bit 2) at TARGET_AHEAD, so the board's FIFO neither
-runs dry nor overflows.
+board has taken) at TARGET_AHEAD, so the board's FIFO neither runs dry nor
+overflows. Samples taken are found by matching the x values the board sends
+back against the samples sent (see Pacer), which stays right when bytes are lost.
 
 Pieces:
     Parser          bytes from the board -> Block of decoded packets
@@ -43,7 +44,7 @@ BOARD_SYNC, HOST_SYNC = 0xA0, 0x5A   # board: high nibble only (low nibble = seq
 BOARD_SYNC_MASK = 0xF0
 BOARD_PKT, HOST_PKT = 6, 4
 SEQ_MOD = 64
-TARGET_AHEAD = 2048         # samples kept ahead of the board in laptop mode (43 ms)
+TARGET_AHEAD = 8192         # samples kept ahead of the board in laptop mode (171 ms; FIFO 16,384)
 LOCK_PACKETS = 8            # consecutive good packets needed to lock on
 
 
@@ -282,29 +283,90 @@ class Checker:
 class Pacer:
     """How many samples to send in laptop mode: keeps (sent - taken) at TARGET_AHEAD.
     The board empties its FIFO whenever the microphone is selected, so the count
-    restarts each time the laptop source is switched on."""
+    restarts each time the laptop source is switched on.
+
+    taken is found by matching: every sample the board plays comes back as x, so
+    the x values are lined up against the samples sent (kept in `hist`). Counting
+    the popped bits alone is not enough. Windows' USB serial driver loses runs of
+    100-700 packets now and then (0.05-0.3% of them), mostly too long for the 6-bit
+    sequence number to count, and some of the laptop's samples never reach the
+    board. Either way the count would drift low, the laptop would send too little,
+    and the board's FIFO would run dry (a gap in the output) every few seconds.
+    When x stops matching, the next W samples are looked for further along the
+    samples sent; the jump is the number of samples that were lost. A run of
+    identical samples (digital silence) can hide a jump until the audio changes."""
+
+    HIST = 1 << 16          # samples sent that are kept for matching (1.4 s)
+    W = 12                  # samples matched to place x again after a jump
 
     def __init__(self, target=TARGET_AHEAD):
         self.target = target
         self.active = False
+        self.skipped = 0    # samples the board never played back to us (lost either way)
+        self._restart()
+
+    def _restart(self):
         self.sent = self.taken = 0
+        self.hist = np.zeros(self.HIST, dtype=np.int16)
+        self.pending = np.zeros(0, dtype=np.int16)
+
+    def record(self, samples):
+        """Note samples sent to the board."""
+        idx = (self.sent + np.arange(len(samples))) % self.HIST
+        self.hist[idx] = samples
+        self.sent += len(samples)
+
+    def _sent_from(self, start, n):
+        return self.hist[(start + np.arange(n)) % self.HIST]
 
     def update(self, blk):
         if not len(blk):
             return
         if not blk.laptop[-1]:
             self.active = False
-            self.sent = self.taken = 0
+            self._restart()
             return
         # packets after the last mic-mode packet belong to this laptop session
         off = np.nonzero(~blk.laptop)[0]
         if len(off):
-            self.sent = self.taken = 0
+            self._restart()
             first = int(off[-1]) + 1
         else:
             first = 0
         self.active = True
-        self.taken += int(blk.popped[first:].sum())
+        xs = blk.x[first:][blk.popped[first:]].astype(np.int16)
+        self._match(np.concatenate([self.pending, xs]))
+
+    def _match(self, xs):
+        i, n = 0, len(xs)
+        while i < n:
+            avail = self.sent - self.taken
+            if avail <= 0:                               # cannot happen unless counts broke
+                self.taken += n - i
+                break
+            k = min(n - i, avail)
+            bad = np.nonzero(self._sent_from(self.taken, k) != xs[i:i + k])[0]
+            if not len(bad):
+                self.taken += k
+                i += k
+                continue
+            self.taken += int(bad[0])
+            i += int(bad[0])
+            if n - i < self.W:                           # too few to place them: wait for more
+                self.pending = xs[i:]
+                return
+            span = self.sent - self.taken
+            hit = []
+            if span >= self.W:
+                win = np.lib.stride_tricks.sliding_window_view(self._sent_from(self.taken, span), self.W)
+                hit = np.nonzero((win == xs[i:i + self.W]).all(axis=1))[0]
+            if len(hit):                                 # samples lost on the way: skip them
+                self.taken += int(hit[0])
+                self.skipped += int(hit[0])
+            else:                                        # not found: count it and go on
+                self.taken += 1
+                i += 1
+        self.pending = xs[:0]
 
     def want(self):
         return max(0, self.target - (self.sent - self.taken)) if self.active else 0
@@ -313,14 +375,21 @@ class Pacer:
 # --------------------------------------------------------------------------- sources
 
 class ToneSource:
+    """Sum of sines plus a 1-LSB pseudo-random dither (about -96 dB, inaudible). A pure
+    tone repeats exactly (1 kHz + 5 kHz every 48 samples), and then the Pacer could not
+    tell where in it the board is after lost packets. The dither depends only on the
+    sample index, so the same source always gives the same samples."""
+
     def __init__(self, freqs=(440.0,), amps=(0.3,)):
         self.freqs, self.amps, self.n = list(freqs), list(amps), 0
 
     def read(self, n):
-        t = (self.n + np.arange(n)) / FS
+        idx = self.n + np.arange(n)
+        t = idx / FS
         self.n += n
         x = sum(a * np.sin(2 * np.pi * f * t) for f, a in zip(self.freqs, self.amps))
-        return np.clip(np.round(x * 32767), -32768, 32767).astype(np.int64)
+        dither = ((idx.astype(np.uint64) * np.uint64(2654435761)) >> np.uint64(15)) & np.uint64(1)
+        return np.clip(np.round(x * 32767) + dither.astype(np.int64), -32768, 32767).astype(np.int64)
 
 
 class SweepSource:
@@ -371,7 +440,15 @@ def read_wav_48k_mono(path):
     from scipy.io import wavfile
     from scipy.signal import resample_poly
     from math import gcd
-    rate, data = wavfile.read(str(path))
+    try:
+        rate, data = wavfile.read(str(path))
+    except ValueError as e:
+        if "Unknown wave file format" not in str(e):
+            raise
+        # e.g. MP3 inside a .wav wrapper: the name says WAV but the audio is compressed
+        raise ValueError(f"{Path(path).name} holds compressed audio ({str(e).split(':')[1].split('.')[0].strip()}), "
+                         "not uncompressed PCM. Convert it to a 16-bit PCM WAV first, e.g. in Audacity: "
+                         "File > Export Audio > WAV, Signed 16-bit PCM.") from None
     if data.dtype == np.uint8:
         x = (data.astype(float) - 128) / 128
     elif np.issubdtype(data.dtype, np.integer):
@@ -468,7 +545,7 @@ class Link:
             self.source_ended = True
             return
         self.ser.write(self.packer.pack(s))
-        self.pacer.sent += len(s)
+        self.pacer.record(s)
 
 
 # --------------------------------------------------------------------------- stand-ins
@@ -477,11 +554,11 @@ class SimulatedBoard:
     """Behaves like the board's serial port, in real time, from the bit-exact model.
 
     Microphone mode plays a synthetic 'room' (tones and noise); laptop mode keeps a
-    4,096-sample FIFO filled by write() and starts playing at 1,024 samples, like the
+    16,384-sample FIFO filled by write() and starts playing at 1,024 samples, like the
     RTL. The switches are attributes (laptop, set_sel, bypass). error_rate injects
     faults: wrong output samples and lost bytes, to exercise the checks."""
 
-    FIFO, START = 4096, 1024
+    FIFO, START = 16384, 1024
 
     def __init__(self, laptop=False, set_sel=3, bypass=False, error_rate=0.0, seed=0, realtime=True):
         p = load_params()
