@@ -32,7 +32,7 @@ The target is a **Digilent Nexys A7-100T**, with no extra hardware: the micropho
 
 ## Features and Controls
 
-### Switches and button
+### Switches and Button
 
 Settings are debounced (10 ms) and take effect from the next sample.
 
