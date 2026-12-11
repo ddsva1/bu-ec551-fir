@@ -67,7 +67,7 @@ Settings are debounced (10 ms) and take effect from the next sample.
 | Laptop speakers | Dashboard **Play**: output, input or expected output, about 0.5 s behind the board (a large buffer keeps it smooth) |
 | WAV recordings | Dashboard **Record WAV**, or `run_file.py` |
 
-**The dashboard:**
+**The Dashboard:**
 - **Scope:** the last 20 ms of the input, the board's output and the model's expected output. The dashed expected line sits exactly on the output while the board is bit-exact.
 - **Spectrum:** input and output, plus where the output should be according to the designed response.
 - **Board panel:** input, filter setting, packet rate, lost packets and error flags.
@@ -236,7 +236,7 @@ Latency: microphone to headphones is one frame (21 µs) plus the filter's 3.85 m
 
 `clock_gen` makes the 98.304 MHz clock from the 100 MHz oscillator and holds everything in reset until it is stable.
 
-### The microphone (`pdm_mic.v`)
+### The Microphone (`pdm_mic.v`)
 
 The ADMP421 microphone outputs a 1-bit PDM stream:
 
@@ -247,13 +247,13 @@ The ADMP421 microphone outputs a 1-bit PDM stream:
 
 Speech at arm's length is around −60 dBFS at 0 dB gain, so **use +36 dB (SW4 and SW5 up) for a voice**. The CIC droops by up to 2 dB at 8 kHz.
 
-### The headphone output (`audio_pwm.v`)
+### The Headphone Output (`audio_pwm.v`)
 
 - **Modulator:** a 2nd-order delta-sigma modulator turns 0.75 × y into a 1-bit stream at 3.072 MHz (64 bits per sample). The slower rate means fewer edges on the open-drain pin, so less distortion.
 - **Pins:** `AUD_PWM` is driven low or released; `AUD_SD` high enables the amplifier.
 - **Quality:** 73 dB signal-to-noise in a 16 kHz band (simulated through a model of the board's analog filter).
 
-### The laptop link
+### The Laptop Link
 
 `host_in.v`, `host_out.v` and `host/fir_link.py` use the board's USB-UART: the same cable that powers and programs the board. It runs 8N1 at **3.072 Mbaud** (98.304 MHz ÷ 32). The FT2232 actually makes 3.0968 Mbaud, 0.8% off, which a UART tolerates.
 
