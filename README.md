@@ -1,6 +1,6 @@
 # FPGA-based FIR Audio Filter
 
-FIR filter team project for EC551 class (Fall 2026) with Francis, Tanner, Alex and Dill.
+FIR Filter Team Project for EC551 class (Fall 2026) with Francis, Tanner, Alex and Dill.
 
 Demo Video Link:  [Final Demo Video](https://drive.google.com/file/d/1WU5YZOO5CaqBgK0o7vzCsXeSz7edI03S/view?usp=drive_link)
 
