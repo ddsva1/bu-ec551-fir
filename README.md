@@ -279,7 +279,7 @@ Each packet carries the settings that sample actually used, so the bit-exact che
 
 ## Filter
 
-### Filter at a glance
+### Filter at a Glance
 
 Measured on the rounded coefficients (`coeffs/fir_params.json`).
 
@@ -295,7 +295,7 @@ Measured on the rounded coefficients (`coeffs/fir_params.json`).
 | Coefficients | 16-bit signed Q1.15 |
 | Peak gain | Σ\|h\| up to 2.36, so the cores saturate instead of wrapping |
 
-### The filter cores
+### The Filter Cores
 
 All three give bit-identical results, checked against the same Python model. The board uses `fir_axis` with one channel.
 
@@ -345,7 +345,7 @@ Parameters: `N`, `CW` and `LW` default to `coeffs/fir_params.vh`; `DW` = 16, `AW
 | `m_axis_data_tdata`, `_tuser`, `_tvalid`, `_tready` | 16, `CHW`, 1, 1 | Results; held until `tready` |
 | `overrun` | 1 | Debug: stays 0 |
 
-### Board design
+### Board Design
 
 | Block | Detail |
 | --- | --- |
@@ -366,7 +366,7 @@ Parameters: `N`, `CW` and `LW` default to `coeffs/fir_params.vh`; `DW` = 16, `AW
 
 For a Nexys A7-50T, change `PART` in `vivado/run_vivado.py` to `xc7a50tcsg324-1`.
 
-### Pin assignments
+### Pin Assignments
 
 From `constraints/nexys_a7_100t.xdc` (Digilent's master XDC).
 
@@ -381,7 +381,7 @@ From `constraints/nexys_a7_100t.xdc` (Digilent's master XDC).
 | `SW[5]` | T18 | SW5: mic gain bit 1 | `UART_TXD_IN` | C4 | UART, laptop → board |
 | `LED[15:0]`, `SEG`, `DP`, `AN[7:0]` | see XDC | LEDs, display | `UART_RXD_OUT` | D4 | UART, board → laptop |
 
-## Step-by-step setup
+## Step-by-step Setup
 
 Run all commands from the repository root.
 
