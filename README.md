@@ -13,7 +13,7 @@ On the board:
 - **SW4–5** set the microphone gain.
 - **The LEDs** show the output level; the 8-digit display shows the input and the cutoff.
 
-The laptop can also play the output and record it as WAV files. See [Features and controls](#features-and-controls).
+The laptop can also play the output and record it as WAV files. See [Features and Controls](#features-and-controls).
 
 What's in the repository:
 - **Filter design (Python):** `design/fir_design.py` designs four 371-tap low-pass filters (Kaiser window), rounds them to 16 bits, checks them, and writes the files the hardware uses.
