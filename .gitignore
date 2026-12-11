@@ -1,0 +1,19 @@
+# Simulation and Vivado build output
+sim/build/
+vivado/build/
+.Xil/
+xsim.dir/
+*.jou
+*.log
+*.pb
+*.wdb
+*.bit
+*.dcp
+
+# Python
+__pycache__/
+*.pyc
+
+# Dashboard recordings (host/dashboard.py, Record WAV)
+recordings/
+*.mp4

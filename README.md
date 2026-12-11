@@ -2,179 +2,322 @@
 
 FIR filter team project for EC551 class (Fall 2026) with Francis, Tanner, Alex and Dill.
 
-This project shows a digital filter working in real time, in a way people can hear. Music or a voice goes into an FPGA, a low-pass FIR (finite impulse response) filter removes the high frequencies, and the result plays on a speaker. One switch (SW0) toggles between the raw and the filtered audio, so the treble cutting out is obvious straight away. Two more switches (SW1–2) choose the cutoff: 1, 2, 4 or 8 kHz. The LEDs show the output level and the 7-segment display shows the cutoff, so each step can be seen as well as heard.
+[Final Demo Video](https://drive.google.com/file/d/1WU5YZOO5CaqBgK0o7vzCsXeSz7edI03S/view?usp=drive_link)
 
-The code covers the whole path, from filter design to a board you can program:
+A real-time digital filter you can hear and see. Sound from the board's microphone, or audio sent from a laptop, goes into an FPGA. A low-pass FIR filter removes the high frequencies, and the result plays on headphones plugged into the board. The board also streams every input and output sample to the laptop, where a live dashboard plots them next to the output a Python model predicts and counts any sample that differs by even one bit.
 
-- **Filter design (Python):** `fir_design.py` designs four 371-tap low-pass filters with a Kaiser window, rounds their coefficients to 16 bits and checks that each still meets its specification.
-- **Hardware design (Verilog):** a serial multiply-accumulate filter that needs a single DSP slice. Around it are an I2S interface to the audio converters, a bypass switch, debounced controls, a level meter and a display driver.
-- **Verification:** two simulation tests check the Verilog against a Python model of the arithmetic, first for the filter alone and then for the whole system talking to models of the audio chips.
+On the board:
+- **SW0** switches between raw and filtered audio.
+- **SW1–2** choose the cutoff: 1, 2, 4 or 8 kHz.
+- **SW3** chooses the input: microphone or laptop.
+- **SW4–5** set the microphone gain.
+- **The LEDs** show the output level; the 8-digit display shows the input and the cutoff.
 
-The target is a **Digilent Basys 3** board with a **Digilent Pmod I2S2** audio module on header JA. The filter itself is portable to any FPGA with a multiplier and block RAM. Every part has been checked in simulation; see [Verification](#verification).
+The laptop can also play the output and record it as WAV files. See [Features and controls](#features-and-controls).
+
+What's in the repository:
+- **Filter design (Python):** `design/fir_design.py` designs four 371-tap low-pass filters (Kaiser window), rounds them to 16 bits, checks them, and writes the files the hardware uses.
+- **Filter cores (Verilog), one DSP slice each:** `fir_serial` (one multiply per tap), `fir_sym` (uses symmetry to do half as many, multi-channel) and `fir_axis` (`fir_sym` with AXI4-Stream ports).
+- **Board design (Verilog):** microphone front end, headphone modulator, UART link, clocking, switches, LEDs and display.
+- **Laptop software (Python):** the live dashboard (`host/dashboard.py`) and a WAV-file checker (`host/run_file.py`).
+- **Verification:** bit-exact simulations of every part, post-synthesis netlist checks, software tests, and a benchmark against Xilinx FIR Compiler.
+
+The target is a **Digilent Nexys A7-100T**, with no extra hardware: the microphone, headphone output and USB-UART are all on the board. The filter cores work on any FPGA with a multiplier and block RAM.
+
+| Status | |
+| --- | --- |
+| Simulation | Every test passes; see [Verification](#verification) |
+| Bitstream | Builds, meets timing at 98.3 MHz, no DRC errors |
+| Hardware | Runs on the Nexys A7-100T: 0 mismatches against the model in 2.5 million live samples (60 s) |
+
+## Features and controls
+
+### Switches and button
+
+Settings are debounced (10 ms) and take effect from the next sample.
+
+| Control | Function |
+| --- | --- |
+| SW0 | Bypass. Down: filtered. Up: unfiltered, with the same timing, for a direct A/B comparison |
+| SW2:SW1 | Cutoff: 00 = 1 kHz, 01 = 2 kHz, 10 = 4 kHz, 11 = 8 kHz (set in `coeffs/fir_params.vh`) |
+| SW3 | Input. Down: on-board microphone. Up: laptop |
+| SW5:SW4 | Microphone gain: 0, +12, +24, +36 dB. Too much gain clips cleanly (saturates) |
+| CPU_RESET | Reset |
+
+### Display and LEDs
+
+| Indicator | Shows |
+| --- | --- |
+| LED0–15 | Output level, 3 dB per LED: LED0 at −45 dB, LED15 at full scale |
+| Left 4 digits | The input: `nIC` (microphone) or `PC` (laptop) |
+| Right 4 digits | The cutoff in Hz (`1000` … `8000`), or `bYP` in bypass |
+| Rightmost decimal point | An error in the last 0.5 s: in laptop mode, the buffer ran dry or overflowed or a packet was bad (a flash when the laptop stops sending is normal); in either mode, the filter missed a sample (should never happen) |
+
+### Inputs and outputs
+
+| Input | Selected by | Details |
+| --- | --- | --- |
+| On-board PDM microphone | SW3 down | 48 kHz, 16-bit; gain set by SW4–5 |
+| Laptop, over the USB cable | SW3 up | A tone, a sweep, noise, a WAV file (looping) or the laptop's microphone. Any WAV file is converted to 48 kHz mono |
+
+| Output (all at once) | Details |
+| --- | --- |
+| Headphone jack | Mono, always on |
+| Live dashboard | Every input and output sample, plotted against the Python model |
+| Laptop speakers | Dashboard **Play**: output, input or expected output, about 0.5 s behind the board (a large buffer keeps it smooth) |
+| WAV recordings | Dashboard **Record WAV**, or `run_file.py` |
+
+**The dashboard:**
+- **Scope:** the last 20 ms of the input, the board's output and the model's expected output. The dashed expected line sits exactly on the output while the board is bit-exact.
+- **Spectrum:** input and output, plus where the output should be according to the designed response.
+- **Board panel:** input, filter setting, packet rate, lost packets and error flags.
+- **Bit-exact check:** outputs compared with the model, and how many differed.
+- **Laptop audio:** the source played when SW3 is up. With the laptop's microphone, use headphones to avoid feedback.
+- **Hover** to read values; **Freeze plots** holds the picture.
+
+### Recording
+
+- **Record WAV** (dashboard): click to start and stop. Writes `input.wav`, `output.wav` and `expected.wav` (48 kHz mono, sample-aligned) to `recordings/<date-time>/`. Switch changes during recording are included.
+- **`run_file.py`:** runs a whole WAV file through the board (SW3 up), saves `<name>_filtered.wav`, and reports whether every output was bit-exact.
+- **Lost bytes:** Windows' USB serial driver occasionally drops a few bytes, so a recording can be a few ms short with a faint tick. `run_file.py` reports this as a failure. Setting the COM port's FTDI latency timer to 1 ms helps.
+
+### Commands
+
+```bash
+pip install -r host/requirements.txt                # once
+
+python vivado/run_vivado.py program                 # load the bitstream (lost at power-off)
+python host/dashboard.py --list-ports               # find the board's COM port
+
+python host/dashboard.py --port COM3                # live dashboard
+python host/dashboard.py --port COM3 --capture capture.bin   # ... also saving the raw bytes
+python host/dashboard.py --replay capture.bin       # play a capture back, no board needed
+python host/dashboard.py --simulate                 # no board: a model of it
+
+python host/run_file.py --port COM3 song.wav        # -> song_filtered.wav
+python host/run_file.py --port COM3 song.wav -o out.wav
+python host/run_file.py --simulate song.wav --sim-set 2      # against the model, set 0-3
+```
+
+Use your own port in place of `COM3` (`/dev/ttyUSB1` on Linux). `run_file.py` exits with status 1 on any mismatch, lost sample or board error.
+
+## Repository layout
+
+```
+design/        fir_design.py: coefficient design; fir_model.py: bit-exact Python model of the filter
+coeffs/        generated by fir_design.py; do not edit by hand
+               fir_coeffs.mem, fir_coeffs_sym.mem   ROM images (full / half of each symmetric set)
+               fir_coeffs.coe, fir_coeffs_fircomp.coe   for Vivado IP and the FIR Compiler benchmark
+               fir_coeffs.csv, response.csv         coefficients and magnitude response
+               fir_params.vh, fir_params.json       parameters for the RTL and the scripts
+rtl/           fir_serial.v, fir_sym.v, fir_axis.v              filter cores
+               top_nexys_a7.v                                   board top level
+               pdm_mic.v, audio_pwm.v                           microphone in, headphones out
+               uart_rx.v, uart_tx.v, host_in.v, host_out.v      laptop link
+               clock_gen.v, frame_timer.v, debounce.v, level_meter.v, seg7_display.v
+constraints/   nexys_a7_100t.xdc
+host/          dashboard.py, run_file.py, fir_link.py (link, parser, pacing, board model), test_link.py
+sim/           check_sim.py + tb_fir.v      core tests
+               check_mic.py + tb_mic.v      microphone front end
+               check_pwm.py + tb_pwm.v      headphone modulator
+               check_top.py + tb_top.v      whole board
+               audio_models.py, models/, tb_bench.v
+vivado/        run_vivado.py: synthesis checks, bitstream, benchmark
+docs/          system diagram, benchmark results, proposal slides
+```
 
 ## System diagram
 
 ```mermaid
 flowchart LR
-    SRC["<b>Audio source</b><br/>phone or laptop<br/>3.5 mm out"]
-    ADC["<b>Pmod I2S2 · A/D</b><br/>CS5343, line in<br/>JA7–JA10"]
-    DAC["<b>Pmod I2S2 · D/A</b><br/>CS4344, line out<br/>JA1–JA4"]
-    SPK["<b>Speaker</b><br/>or headphones,<br/>optional scope"]
+    MIC["<b>On-board microphone</b><br/>ADMP421, PDM<br/>M_CLK / M_DATA"]
+    PCI["<b>Laptop: audio in</b><br/>USB-UART (FT2232)<br/>tone, file or laptop mic"]
+    PCO["<b>Laptop: dashboard</b><br/>same USB cable<br/>plots, bit-exact check,<br/>play, record"]
+    HP["<b>Headphone jack</b><br/>analog low-pass<br/>+ amplifier"]
 
-    subgraph FPGA["<b>Basys 3 FPGA</b> — top_basys3.v, one clock domain at 98.3 MHz"]
-        RX["<b>i2s_codec · RX</b><br/>receives 24-bit<br/>left + right"]
-        MIX["<b>Mono mix</b><br/>(L + R) / 2,<br/>top 16 bits"]
-        FIR["<b>fir_serial</b><br/>371-tap low-pass<br/>1 DSP slice"]
-        ROM[("<b>Coefficient ROM</b><br/>4 sets × 512<br/>fir_coeffs.mem")]
+    subgraph FPGA["<b>Nexys A7-100T FPGA</b><br/>top_nexys_a7.v"]
+        PDM["<b>pdm_mic</b><br/>CIC ÷ 64, DC block,<br/>gain 0–36 dB"]
+        HIN["<b>host_in</b><br/>uart_rx, 16,384-sample<br/>FIFO (block RAM)"]
+        SEL{{"<b>Source</b><br/>mic or laptop"}}
+        FIR["<b>fir_axis · fir_sym</b><br/>371-tap low-pass<br/>1 channel, 1 DSP slice<br/>with pre-adder"]
+        ROM[("<b>Coefficient ROM</b><br/>4 sets × 186 taps<br/>(symmetric: half stored)<br/>fir_coeffs_sym.mem")]
         MUX{{"<b>Bypass mux</b><br/>raw or filtered"}}
-        TX["<b>i2s_codec · TX</b><br/>sends one word<br/>to left + right"]
+        PWM["<b>audio_pwm</b><br/>2nd-order ΔΣ<br/>3.072 MHz"]
+        HOUT["<b>host_out</b><br/>uart_tx, one 6-byte<br/>packet per sample"]
         CLK["<b>clock_gen</b><br/>MMCM<br/>100 → 98.3 MHz"]
-        DB["<b>debounce</b> × 3<br/>10 ms"]
+        FT["<b>frame_timer</b><br/>2,048 clocks<br/>per sample"]
+        DB["<b>debounce</b> × 6<br/>10 ms"]
         MET["<b>level_meter</b><br/>3 dB per LED"]
-        SEG["<b>seg7_display</b><br/>cutoff or bYP"]
+        SEG["<b>seg7_display</b><br/>source, cutoff"]
     end
 
     OSC["<b>100 MHz</b><br/>oscillator"]
-    BTN["<b>BTNC</b><br/>reset"]
-    SW["<b>SW0</b> bypass<br/><b>SW1–2</b> cutoff<br/>1 / 2 / 4 / 8 kHz"]
+    BTN["<b>CPU_RESET</b><br/>button"]
+    SW["<b>SW0</b> bypass<br/><b>SW1–2</b> cutoff 1/2/4/8 kHz<br/><b>SW3</b> source<br/><b>SW4–5</b> mic gain"]
     LEDS["<b>LED0–15</b><br/>output level"]
-    DISP["<b>7-segment</b><br/>1000 · 2000 ·<br/>4000 · 8000 · bYP"]
+    DISP["<b>8-digit display</b><br/>nIC / PC · cutoff or bYP<br/>dp: error"]
 
-    subgraph LEGEND["<b>Legend</b>"]
-        direction LR
-        KB["<b>Blue</b>: FPGA logic block"]
-        KR["<b>Red</b>: FIR filter core<br/>(filter + coefficients)"]
-        KY["<b>Yellow</b>: hardware outside the FPGA<br/>(Pmod, audio gear, board I/O)"]
-        KS1[" "] -- "<b>Solid</b>: audio samples, coefficients" --> KS2[" "]
-        KD1[" "] -- "<b>Dashed</b>: clocks" --> KD2[" "]
-        KT1[" "] -- "<b>Dotted</b>: control and display signals" --> KT2[" "]
-    end
-
-    %% solid: audio samples and coefficients
-    SRC -- "analog" --> ADC
-    ADC -- "SDOUT<br/>I2S data" --> RX
-    RX -- "L, R" --> MIX
-    MIX -- "sample<br/>48 kHz" --> FIR
+    %% solid: audio samples and coefficients (links 0-13)
+    MIC -- "M_DATA: PDM bits<br/>(M_CLK 3.072 MHz<br/>from the FPGA)" --> PDM
+    PCI -- "UART: samples<br/>(SW3 up)" --> HIN
+    PDM -- "mic" --> SEL
+    HIN -- "laptop" --> SEL
+    SEL -- "x, AXI4-Stream<br/>48 kHz" --> FIR
     FIR -- "filtered" --> MUX
-    MIX -- "raw" --> MUX
-    MUX -- "output<br/>sample" --> TX
-    TX -- "SDIN<br/>I2S data" --> DAC
-    DAC -- "analog" --> SPK
+    SEL -- "raw" --> MUX
+    MUX -- "y" --> PWM
+    PWM -- "AUD_PWM<br/>open-drain" --> HP
+    MUX -- "y" --> HOUT
+    SEL -- "x" --> HOUT
+    HOUT -- "UART: x, y, status<br/>every sample" --> PCO
     ROM -- "taps" --> FIR
     MUX -- "level" --> MET
 
-    %% dashed: clocks
+    %% dashed: clocks and timing (links 14-16)
     OSC --> CLK
-    CLK -- "98.3 MHz to<br/>every block" --> RX
-    RX -- "MCLK 24.576 MHz<br/>SCLK 3.072 MHz<br/>LRCK 48 kHz" --> ADC
-    TX -- "MCLK, SCLK, LRCK" --> DAC
+    CLK -- "98.3 MHz to<br/>every block" --> FT
+    FT -- "frame position" --> SEL
 
-    %% dotted: control and display signals
+    %% dotted: control and display signals (links 17-26)
     BTN -- "reset" --> CLK
     SW --> DB
-    DB -- "set select" --> ROM
+    DB -- "set select<br/>(AXIS config)" --> ROM
     DB -- "bypass" --> MUX
-    DB -- "bypass, set" --> SEG
+    DB -- "source" --> SEL
+    DB -- "gain" --> PDM
+    DB -- "source, set, bypass" --> SEG
     MET --> LEDS
     SEG --> DISP
+    HIN -- "FIFO ran dry,<br/>bad packet" --> SEG
 
-    linkStyle 3,4,5,6,7,8,9,10,11,12,13,0 stroke:#333,stroke-width:2.5px
-    linkStyle 14,15,16,17,1 stroke:#555,stroke-width:1.6px,stroke-dasharray:9 5
-    linkStyle 18,19,20,21,22,23,24,2 stroke:#555,stroke-width:1.6px,stroke-dasharray:2 4
+    %% legend (links 27-29); the invisible link (30) places it bottom right
+    subgraph LEGEND["<b>Legend</b>"]
+        direction LR
+        KS1[" "] -- "<b>Solid</b>: audio, coefficients" --> KS2[" "]
+        KD1[" "] -- "<b>Dashed</b>: clocks, timing" --> KD2[" "]
+        KT1[" "] -- "<b>Dotted</b>: control, display" --> KT2[" "]
+        KB["<b>Blue</b>: FPGA logic"]
+        KR["<b>Red</b>: FIR filter core<br/>and coefficients"]
+        KY["<b>Yellow</b>: outside the FPGA<br/>board parts, laptop"]
+    end
+    DISP ~~~ LEGEND
+
+    linkStyle 0,1,2,3,4,5,6,7,8,9,10,11,12,13,27 stroke:#333,stroke-width:2.5px
+    linkStyle 14,15,16,28 stroke:#555,stroke-width:1.6px,stroke-dasharray:9 5
+    linkStyle 17,18,19,20,21,22,23,24,25,26,29 stroke:#555,stroke-width:1.6px,stroke-dasharray:2 4
 
     classDef blue fill:#dbe9fb,stroke:#2f6fb5,stroke-width:1.5px,color:#111
     classDef red fill:#f8d4d1,stroke:#c0392b,stroke-width:2.5px,color:#111
     classDef yellow fill:#fff2bf,stroke:#c99a06,stroke-width:1.5px,color:#111
     classDef blank fill:none,stroke:none,color:#fff
-    class RX,MIX,MUX,TX,CLK,DB,MET,SEG,KB blue
+    class PDM,HIN,SEL,MUX,PWM,HOUT,CLK,FT,DB,MET,SEG,KB blue
     class FIR,ROM,KR red
-    class SRC,ADC,DAC,SPK,OSC,BTN,SW,LEDS,DISP,KY yellow
+    class MIC,PCI,PCO,HP,OSC,BTN,SW,LEDS,DISP,KY yellow
     class KS1,KS2,KD1,KD2,KT1,KT2 blank
     style FPGA fill:#f7f7f7,stroke:#888,stroke-width:1.5px,color:#111
     style LEGEND fill:#ffffff,stroke:#888,stroke-width:1px,color:#111
 ```
 
-**Key:** the colour of a block says where it is. **Blue** blocks are logic inside the FPGA; **red** blocks are the FIR filter core (`fir_serial` and its coefficient ROM); **yellow** blocks are hardware outside the FPGA: the Pmod I2S2 converters, the audio source and speaker, and the board's oscillator, button, switches, LEDs and display. The line style says what a connection carries. **Solid** lines carry audio samples and filter coefficients; **dashed** lines carry clocks; **dotted** lines carry control and display signals. The diagram has the same legend in its top-left corner. If it doesn't render, see [`docs/system_diagram.png`](docs/system_diagram.png).
+The laptop appears twice because one USB cable carries audio both ways. The source is [`docs/system_diagram.mmd`](docs/system_diagram.mmd); `python docs/render_diagram.py` renders [`docs/system_diagram.png`](docs/system_diagram.png) (needs Chrome or Edge and an internet connection).
 
-**How the blocks interact, one sample at a time (every 20.8 µs):**
+## How it works
 
-1. `clock_gen` turns the 100 MHz oscillator into the 98.3 MHz system clock that runs every block.
-2. `i2s_codec` divides that clock into MCLK, SCLK and LRCK for both converters, and shifts in the left and right samples from the A/D converter.
-3. The mono mix averages the two channels and passes the top 16 bits to `fir_serial`, and also to the bypass mux as the raw sample.
-4. `fir_serial` multiplies the last 371 samples by the coefficient set chosen by SW1–2 (one multiply per clock) and outputs the filtered sample 376 clocks later.
-5. The bypass mux picks the raw or filtered sample according to SW0, and `i2s_codec` sends it to both channels of the D/A converter.
-6. `level_meter` lights LED0–15 from the output level, and `seg7_display` shows the selected cutoff or `bYP`. `debounce` cleans up all three switches first.
+**One audio frame** is 20.8 µs (48 kHz) = 2,048 system clocks. `frame_timer` counts the position 0–2,047:
 
-## Filter at a glance
+| Position | What happens |
+| --- | --- |
+| 0 | Switch settings latched; in laptop mode, one sample taken from the FIFO |
+| 4 | x chosen: the microphone sample or the laptop sample |
+| 5 | x goes into `fir_axis`; the result comes out 193 clocks later |
+| ≈ 200 | y = filter result (or x in bypass), sent to the headphones, the level meter and the laptop |
+| ≈ 200–2,120 | The 6-byte packet goes out over the UART |
+
+Latency: microphone to headphones is one frame (21 µs) plus the filter's 3.85 ms group delay. Laptop audio is buffered 171 ms on the board (see below).
+
+`clock_gen` makes the 98.304 MHz clock from the 100 MHz oscillator and holds everything in reset until it is stable.
+
+### The microphone (`pdm_mic.v`)
+
+The ADMP421 microphone outputs a 1-bit PDM stream:
+
+1. **Clock:** `M_CLK` = 98.304 MHz ÷ 32 = **3.072 MHz**, exactly 64 bits per frame.
+2. **Capture:** each bit is synchronized and captured just before the rising edge (`MIC_SAMPLE_PHASE`).
+3. **Decimation:** a 5th-order CIC filter decimates by 64, in exact integer arithmetic.
+4. **Scaling, DC blocker, gain:** scaled to 16 bits, a 7.5 Hz high-pass removes the DC offset, then SW4–5 gain with saturation.
+
+Speech at arm's length is around −60 dBFS at 0 dB gain, so **use +36 dB (SW4 and SW5 up) for a voice**. The CIC droops by up to 2 dB at 8 kHz.
+
+### The headphone output (`audio_pwm.v`)
+
+- **Modulator:** a 2nd-order delta-sigma modulator turns 0.75 × y into a 1-bit stream at 3.072 MHz (64 bits per sample). The slower rate means fewer edges on the open-drain pin, so less distortion.
+- **Pins:** `AUD_PWM` is driven low or released; `AUD_SD` high enables the amplifier.
+- **Quality:** 73 dB signal-to-noise in a 16 kHz band (simulated through a model of the board's analog filter).
+
+### The laptop link
+
+`host_in.v`, `host_out.v` and `host/fir_link.py` use the board's USB-UART: the same cable that powers and programs the board. It runs 8N1 at **3.072 Mbaud** (98.304 MHz ÷ 32). The FT2232 actually makes 3.0968 Mbaud, 0.8% off, which a UART tolerates.
+
+**Board → laptop:** one 6-byte packet per sample (94% of the link).
+
+| Byte | Content |
+| --- | --- |
+| 0 | sync: `0xA` in the high nibble, sequence number bits 5..2 in the low nibble |
+| 1 | status: [7:6] coefficient set, [5] bypass, [4] source is the laptop, [3] error since the last packet, [2] x was taken from the laptop FIFO, [1:0] sequence number bits 1..0 |
+| 2–3 | x, the filter's input (signed 16-bit, big-endian) |
+| 4–5 | y, the output for that sample |
+
+Each packet carries the settings that sample actually used, so the bit-exact check never depends on when a switch moved. The laptop locks on after 8 good packets in a row.
+
+**Lost bytes:** Windows' USB driver occasionally drops a run of bytes. The parser only trusts a packet once the next one confirms it, so damaged packets are skipped, not counted as mismatches. The lost-packet count is modulo 64, so long runs are under-counted.
+
+**Laptop → board (SW3 up):** one 4-byte packet per sample: `0x5A`, an 8-bit sequence number, and the sample.
+
+- **FIFO:** a 16,384-sample (341 ms) block-RAM FIFO. The board takes one sample per frame, so **the board's clock sets the sample rate**.
+- **Pacing:** the laptop keeps 8,192 samples (171 ms) queued. This much rides out Windows' USB stalls of up to about 100 ms.
+- **Counting what the board took:** the laptop matches the x values the board sends back against what it sent, so lost bytes in either direction can't make it fall behind. The test tone has a 1-LSB dither so the match is never ambiguous.
+- **Start and running dry:** playback starts at 1,024 samples. If the FIFO runs dry, the board plays silence, flags an error, and waits for 1,024 samples again. Selecting the microphone empties the FIFO.
+
+## Filter
+
+### Filter at a glance
+
+Measured on the rounded coefficients (`coeffs/fir_params.json`).
 
 | Parameter | Value |
 | --- | --- |
 | Sample rate | 48 kHz |
-| Type | Linear-phase low-pass, Kaiser window, 371 taps (Type I) |
-| Cutoffs (−6 dB) | 1, 2, 4, 8 kHz, selected by SW1–2 |
-| Transition width | 500 Hz (passband edge = cutoff − 250 Hz, stopband edge = cutoff + 250 Hz) |
-| Stopband attenuation | ≥ 63 dB after 16-bit rounding (spec: 60 dB) |
+| Type | Linear-phase low-pass, Kaiser window (β = 5.984), 371 taps |
+| Cutoffs (−6 dB) | 1, 2, 4, 8 kHz (−3 dB at 944, 1944, 3944, 7944 Hz) |
+| Transition width | 500 Hz |
+| Stopband attenuation | 63.0–63.7 dB (spec: 60 dB) |
 | Passband ripple | ≤ 0.015 dB |
 | Group delay | 185 samples = 3.85 ms |
-| Coefficients | 16-bit signed Q1.15, 4 sets × 512 words |
-| Hardware | Serial MAC: 1 DSP48 slice, 376 clocks per output (of 2,048 available) |
+| Coefficients | 16-bit signed Q1.15 |
+| Peak gain | Σ\|h\| up to 2.36, so the cores saturate instead of wrapping |
 
-## Components
+### The filter cores
 
-### Hardware
+All three give bit-identical results, checked against the same Python model. The board uses `fir_axis` with one channel.
 
-| Item | Purpose | Notes |
-| --- | --- | --- |
-| Digilent Basys 3 (Artix-7 `xc7a35tcpg236-1`) | Runs the design | Uses the 100 MHz clock, SW0–SW2, BTNC, 16 LEDs, the 7-segment display and header JA |
-| Digilent Pmod I2S2 | 24-bit audio ADC (line in) and DAC (line out) | Plug into **JA**; set jumper **JP1 to Slave (SLV)** |
-| Audio source | Signal to filter | Phone or laptop with a 3.5 mm output; a tone-generator or sweep app is useful |
-| Powered speaker or headphones | Audible output | Plug into the Pmod I2S2 line-out jack |
-| Two 3.5 mm stereo cables | Source → line in; line out → speaker | |
-| Micro-USB cable | Programming and power | |
-| Oscilloscope (optional) | Shows input against output | CH1 on the source, CH2 on line out |
+| | `fir_serial` | `fir_sym` | `fir_axis` |
+| --- | --- | --- | --- |
+| Method | One multiply-accumulate per tap | Adds the two samples that share a coefficient (DSP48 pre-adder), then multiplies | `fir_sym` with AXI4-Stream ports |
+| Clocks per sample (N = 371) | 376 | 192 | 193 |
+| Channels | 1 | `NCH` (any number) | `NCH` (default 2; the board uses 1) |
+| Coefficient ROM | 4 × 512 words | 4 × 256 words | as `fir_sym` |
+| Resources at 98.3 MHz (Artix-7 100T) | 92 LUT, 73 FF, 1 DSP48, 1 RAMB36 + 1 RAMB18 | 105 LUT, 76 FF, 1 DSP48, 2 RAMB18 (1 ch) | 121 LUT, 107 FF, 1 DSP48, 2 RAMB18 (2 ch) |
+| Timing slack at 98.3 MHz | +4.7 ns | +4.9 ns | +4.8 ns |
 
-**Other boards:** an Arty A7 works with the same RTL and a new XDC; it has no 7-segment display, so leave `seg7_display` unconnected. A Nexys A7 can use its onboard PDM microphone and PWM audio output instead of the Pmod. That needs a PDM decimator in front of the filter and a PWM modulator in place of `i2s_codec`.
+Resources come from `python vivado/run_vivado.py synth`; clocks per sample from `sim/check_sim.py`.
 
-### Files
+Common to all three:
+- **Rounding and saturation:** rounded half up and saturated to 16 bits. The rounding constant is loaded with the first product, so no extra adder.
+- **Coefficient set:** latched with each sample, so a change mid-calculation can't mix two sets.
+- **Reset:** clears the delay line (512 clocks per channel, `busy` high).
+- **Overrun:** a sample arriving while busy is dropped and sets `overrun`. `fir_axis` never drops: it holds `tready` low instead.
+- **Parameter checks:** invalid parameters stop simulation and synthesis with an error.
 
-**FPGA design (RTL)**
-
-| File | What it is |
-| --- | --- |
-| `top_basys3.v` | Top level: wires the blocks below to the board's pins |
-| `clock_gen.v` | MMCM: 100 MHz → 98.305 MHz system clock (4 × the codec's 24.576 MHz master clock) |
-| `i2s_codec.v` | I2S master for the Pmod I2S2: generates MCLK, SCLK and LRCK, receives both ADC channels and sends one word to both DAC channels |
-| `fir_serial.v` | Serial-MAC FIR filter: delay line, coefficient ROM, multiply-accumulate, rounding and saturation |
-| `debounce.v` | Synchronizes a switch and accepts a change after 10 ms of stable input |
-| `level_meter.v` | 16-LED peak meter, 3 dB per LED |
-| `seg7_display.v` | Shows the cutoff (1000, 2000, 4000, 8000) or "bYP" in bypass |
-| `basys3_pmod_i2s2.xdc` | Pin and timing constraints for the Basys 3 with the Pmod on JA |
-| `fir_coeffs.mem` | Coefficient ROM image loaded by `fir_serial.v` (`$readmemh`, one hex word per line) |
-
-**Design and verification**
-
-| File | What it is |
-| --- | --- |
-| `fir_design.py` | Designs the four coefficient sets (SciPy), quantizes them to Q1.15, reports the measured response and writes the coefficient files |
-| `fir_coeffs.coe` | The coefficient image for a Vivado Block Memory Generator, if you prefer an IP ROM (2,048 × 16, radix 16) |
-| `fir_coeffs.csv` | Coefficients as a table (tap × set), for inspection |
-| `tb_fir_serial.v`, `check_sim.py` | Filter-only test: all four sets, bit-exact against a Python fixed-point model |
-| `tb_top.v`, `check_top.py` | Whole-system test: models the Pmod's ADC and DAC over I2S, then checks bypass, filtering, LEDs and display |
-| `docs/system_diagram.mmd`, `docs/system_diagram.png` | Source and rendered image of the system diagram (re-render with `mmdc -i docs/system_diagram.mmd -o docs/system_diagram.png`) |
-
-### How the design works
-
-| Block | Detail |
-| --- | --- |
-| Clocking | One clock domain at 98.305 MHz (MMCM: × 7.25, ÷ 7.375; +11 ppm). Codec clocks are counter divisions: MCLK = ÷ 4 (24.576 MHz, 512 × fs), SCLK = ÷ 32 (3.072 MHz, 64 × fs), LRCK = ÷ 2048 (48 kHz) |
-| Audio frame | 2,048 system clocks per sample. I2S, 24-bit, MSB one SCLK after the LRCK edge, 32 bit-slots per channel |
-| Input | Left and right are averaged, (L + R) / 2, and the top 16 bits go to the filter |
-| Filter | Starts when the right channel arrives; finishes 376 clocks later |
-| Bypass | The raw sample is delayed to step with the filtered one, so SW0 switches between two time-aligned signals. Both paths reach the DAC 2 frames (42 µs) after the ADC, plus the filter's own 3.85 ms delay on the filtered path |
-| Output | The 16-bit result is sent as the top of a 24-bit word, on both DAC channels |
-| Reset | BTNC, or the MMCM losing lock |
-
-### `fir_serial` interface
+**`fir_serial` and `fir_sym` ports**
 
 | Port | Dir | Width | Description |
 | --- | --- | --- | --- |
@@ -182,124 +325,235 @@ flowchart LR
 | `rst` | in | 1 | Synchronous reset, active high |
 | `in_valid` | in | 1 | One-cycle strobe when a new sample arrives |
 | `in_sample` | in | 16 | Signed sample, Q1.15 |
-| `set_sel` | in | 2 | Coefficient set (SW1–2), latched at the start of each sample |
-| `out_valid` | out | 1 | One-cycle strobe when the filtered sample is ready |
-| `out_sample` | out | 16 | Filtered sample, rounded and saturated |
-| `busy` | out | 1 | High while a sample is being processed (376 clocks) |
+| `in_ch` | in | `CHW` | `fir_sym` only: channel of `in_sample` |
+| `set_sel` | in | 2 | Coefficient set, latched with each sample |
+| `out_valid` | out | 1 | One-cycle strobe when the result is ready |
+| `out_sample` | out | 16 | Result, rounded and saturated |
+| `out_ch` | out | `CHW` | `fir_sym` only: channel of `out_sample` |
+| `busy` | out | 1 | High while filtering or clearing |
+| `overrun` | out | 1 | Sticky: a sample was dropped; cleared by reset |
 
-Parameters: `N` (taps, 371), `DW`/`CW` (data and coefficient width, 16), `AW` (accumulator width, 40), `LW` (log2 of the delay-line depth, 9) and `COEF_FILE` (`"fir_coeffs.mem"`).
+Parameters: `N`, `CW` and `LW` default to `coeffs/fir_params.vh`; `DW` = 16, `AW` = 40, `COEF_FILE` names the ROM image; `fir_sym` adds `SLW` and `NCH`.
 
-### Pin assignments (Basys 3)
+**`fir_axis` ports** (named as in Xilinx FIR Compiler)
+
+| Port | Width | Description |
+| --- | --- | --- |
+| `clk`, `rst` | 1 | Clock; synchronous reset, active high |
+| `s_axis_data_tdata`, `_tuser`, `_tvalid`, `_tready` | 16, `CHW`, 1, 1 | Input samples; `tuser` = channel |
+| `s_axis_config_tdata`, `_tvalid`, `_tready` | 8, 1, 1 | `tdata[1:0]` = coefficient set, from the next sample |
+| `m_axis_data_tdata`, `_tuser`, `_tvalid`, `_tready` | 16, `CHW`, 1, 1 | Results; held until `tready` |
+| `overrun` | 1 | Debug: stays 0 |
+
+### Board design
+
+| Block | Detail |
+| --- | --- |
+| Clocking | One clock domain at 98.305 MHz (MMCM: × 7.25, ÷ 7.375, +11 ppm). Mic clock and UART bit time are both ÷ 32 |
+| Bypass | y = x with the same timing as the filtered path, so SW0 switches between two time-aligned signals |
+| Reset | CPU_RESET, or the MMCM not yet locked |
+| Controls | Each switch is synchronized and debounced (10 ms) |
+| LEDs | Peak output level over 21 ms; rises at once, falls 3 dB per 85 ms |
+
+## Hardware
+
+| Item | Purpose |
+| --- | --- |
+| Digilent Nexys A7-100T (`xc7a100tcsg324-1`) | Runs the design |
+| Micro-USB cable | Power, programming and the laptop link (**PROG UART** port) |
+| Headphones or a powered speaker | Plug into the board's 3.5 mm jack |
+| Laptop with Python 3 | Dashboard and laptop audio (Windows, Linux or macOS) |
+
+For a Nexys A7-50T, change `PART` in `vivado/run_vivado.py` to `xc7a50tcsg324-1`.
+
+### Pin assignments
+
+From `constraints/nexys_a7_100t.xdc` (Digilent's master XDC).
 
 | Signal | Pin | Board label | Signal | Pin | Board label |
 | --- | --- | --- | --- | --- | --- |
-| `tx_mclk` | J1 | JA1 (D/A MCLK) | `rx_mclk` | H1 | JA7 (A/D MCLK) |
-| `tx_lrck` | L2 | JA2 (D/A LRCK) | `rx_lrck` | K2 | JA8 (A/D LRCK) |
-| `tx_sclk` | J2 | JA3 (D/A SCLK) | `rx_sclk` | H2 | JA9 (A/D SCLK) |
-| `tx_sdin` | G2 | JA4 (D/A SDIN) | `rx_sdout` | G3 | JA10 (A/D SDOUT) |
-| `sw[0]` | V17 | SW0: bypass | `btnC` | U18 | BTNC: reset |
-| `sw[1]` | V16 | SW1: cutoff bit 0 | `clk` | W5 | 100 MHz oscillator |
-| `sw[2]` | W16 | SW2: cutoff bit 1 | `led[15:0]`, `seg`, `an`, `dp` | see XDC | LEDs, 7-segment display |
+| `CLK100MHZ` | E3 | 100 MHz oscillator | `CPU_RESETN` | C12 | CPU_RESET button |
+| `SW[0]` | J15 | SW0: bypass | `M_CLK` | J5 | microphone clock |
+| `SW[1]` | L16 | SW1: cutoff bit 0 | `M_DATA` | H5 | microphone data |
+| `SW[2]` | M13 | SW2: cutoff bit 1 | `M_LRSEL` | F5 | microphone channel select (low) |
+| `SW[3]` | R15 | SW3: source (up = laptop) | `AUD_PWM` | A11 | audio output (open-drain) |
+| `SW[4]` | R17 | SW4: mic gain bit 0 | `AUD_SD` | D12 | audio amplifier enable |
+| `SW[5]` | T18 | SW5: mic gain bit 1 | `UART_TXD_IN` | C4 | UART, laptop → board |
+| `LED[15:0]`, `SEG`, `DP`, `AN[7:0]` | see XDC | LEDs, display | `UART_RXD_OUT` | D4 | UART, board → laptop |
 
 ## Step-by-step setup
 
+Run all commands from the repository root.
+
 ### 1. Install the tools
 
-- **Python 3** with NumPy and SciPy: `pip install numpy scipy`
-- **Icarus Verilog** for simulation: `sudo apt install iverilog` (Linux) or `brew install icarus-verilog` (macOS)
-- **AMD Vivado** (the free Standard edition supports the Artix-7 on the Basys 3)
+- **Python 3:** `pip install -r requirements.txt` (design script and tests) and `pip install -r host/requirements.txt` (laptop software).
+- **AMD Vivado** (free Standard edition; built with 2025.2 on Windows). It includes the **xsim** simulator the tests use. The scripts find Vivado on `PATH` or in the usual install folders.
+- **Icarus Verilog** (optional, untested in this version): `python sim/check_sim.py --sim iverilog`.
 
-### 2. Generate the coefficients (optional)
+Build output goes to `sim/build/` and `vivado/build/`, or to `%TEMP%\bu-ec551-fir-build` if the repository is in OneDrive (which locks simulator files). Set `FIR_BUILD_DIR` to choose another folder.
 
-The coefficient files are already in the repo. Regenerate them only if you change the specification at the top of `fir_design.py` (cutoffs, transition width, attenuation):
+### 2. Design the coefficients (optional)
+
+The coefficient files are already in `coeffs/`. Regenerate them only to change the filter:
 
 ```bash
-python3 fir_design.py
+python design/fir_design.py                                   # default: 371 taps from a 60 dB, 500 Hz spec
+python design/fir_design.py --cutoffs 1500 3000 --taps 255    # your cutoffs and tap count
+python design/fir_design.py --taps 201 --transition 1400      # tap count and transition width
+python design/fir_design.py --help
 ```
 
-Expected output: 371 taps, and every set showing a stopband of at least 63 dB.
+Tap count, transition width and attenuation are linked: give any two and the script works out the third. It refuses to write files (exit status 1) if a set misses its spec after rounding, a coefficient doesn't fit, a cutoff doesn't fit below fs/2, or the filter wouldn't fit in the clocks available. `--force` writes them anyway. Expected output with the defaults:
 
 ```
 taps=371 beta=5.984 delay=185 samples (3.85 ms)
-set 0: fc=1000 ... stop=63.4 dB ...
-set 1: fc=2000 ... stop=63.5 dB ...
-set 2: fc=4000 ... stop=63.0 dB ...
-set 3: fc=8000 ... stop=63.7 dB ...
+set 0: fc=1000 fp=750 fstop=1250 ripple=0.0149 dB stop=63.4 dB f-3dB=944 dc=1.00021 max|h|=1365 sum|h|=1.660
+set 1: fc=2000 fp=1750 fstop=2250 ripple=0.0125 dB stop=63.5 dB f-3dB=1944 dc=0.99988 max|h|=2730 sum|h|=1.936
+set 2: fc=4000 fp=3750 fstop=4250 ripple=0.0121 dB stop=63.0 dB f-3dB=3944 dc=1.00009 max|h|=5461 sum|h|=2.193
+set 3: fc=8000 fp=7750 fstop=8250 ripple=0.0135 dB stop=63.7 dB f-3dB=7944 dc=1.00040 max|h|=10923 sum|h|=2.359
+cycle budget: 2048 clocks/sample; fir_serial (mono) needs 376, fir_axis/fir_sym (2 channels) needs 386
 ```
 
 ### 3. Simulate
 
-Run the filter test, then the whole-system test (each takes a few minutes):
+**Core tests** (about a minute each):
 
 ```bash
-python3 check_sim.py
-python3 check_top.py
+python sim/check_sim.py                      # fir_serial
+python sim/check_sim.py --core sym           # fir_sym, 1 channel
+python sim/check_sim.py --core sym --nch 2   # fir_sym, 2 channels
+python sim/check_sim.py --core axis          # fir_axis, 2 channels
+python sim/check_sim.py --core axis --nch 1  # fir_axis, 1 channel (as on the board)
 ```
 
-`check_sim.py` should report 0 mismatches for all four sets. `check_top.py` should end with `PASS`:
+Every output sample is compared with the Python model; any difference fails.
+
+| Test | What it checks |
+| --- | --- |
+| `impulse` | An impulse returns exactly −h for every set |
+| `tones` | Passband tones within 0.1 dB, stopband tones below −60 dB |
+| `random` | 20,000 full-scale random samples, the set changing every sample |
+| `worst_case` | Each set's maximum-gain input: saturation and accumulator headroom |
+| `crosstalk` | (2 channels) a silent channel stays exactly 0 |
+| `overrun` | Samples sent while busy are dropped and flagged |
+| `reset` | After a reset, the output matches a filter starting from zero |
+| `backpressure` | (`fir_axis`) random stalls; nothing lost or repeated |
+
+Output for `fir_serial`:
 
 ```
-SW=001 (bypass): 1300 DAC words, latency 2 frames, mismatches 0, display 'bYP ', 16 LEDs lit
-    tones at DAC: 500 Hz -0.0 dB, 3 kHz +0.0 dB, 10 kHz -0.0 dB
-SW=000 (1 kHz): 1300 DAC words, latency 2 frames, mismatches 0, display '1000', 13 LEDs lit
-    tones at DAC: 500 Hz -0.0 dB, 3 kHz -80.0 dB, 10 kHz -81.4 dB
-SW=110 (8 kHz): 1300 DAC words, latency 2 frames, mismatches 0, display '8000', 15 LEDs lit
-    tones at DAC: 500 Hz -0.0 dB, 3 kHz +0.0 dB, 10 kHz -79.6 dB
+  PASS  impulse       1504 results, 0 mismatches; impulse response = -h for every set
+  PASS  tones         4800 results, 0 mismatches; 1000 Hz: 0.5 kHz -0.0 dB, 3 kHz -80.7 dB, 10 kHz -82.1 dB; ...
+  PASS  random        20000 results, 0 mismatches; 20000 samples, set changes every sample
+  PASS  worst_case    4452 results, 0 mismatches; peaks at 32767 / -32768 (saturated); sum|h| up to 2.36 x full scale
+  PASS  overrun       600 results, 0 mismatches; 15 samples dropped while busy, overrun set, other results exact
+  PASS  reset         1500 results, 0 mismatches; 2 resets; results after each reset match a filter starting from zero
+latency, accepted sample to result: 376 clocks
+fastest sample rate seen: one sample every 376 clocks
+6/6 tests passed in 43 s
 PASS
 ```
 
-Don't go to hardware until both pass.
+**Microphone and headphone paths** (under a minute each):
 
-### 4. Build the bitstream in Vivado
+```bash
+python sim/check_mic.py     # PDM tone pair at four gains: bit-exact, levels within 0.1 dB
+python sim/check_pwm.py     # bit-exact, pin only low or released, level and signal-to-noise
+```
 
-1. **Create a project:** File → Project → New → RTL Project. Part: `xc7a35tcpg236-1`, or select the Basys 3 board if its board files are installed.
-2. **Add design sources:** `top_basys3.v`, `clock_gen.v`, `i2s_codec.v`, `fir_serial.v`, `debounce.v`, `level_meter.v`, `seg7_display.v` and `fir_coeffs.mem`. Vivado picks up the `.mem` file when it is a design source; if synthesis can't find it, set `COEF_FILE` in `fir_serial.v` to its full path.
-3. **Add constraints:** `basys3_pmod_i2s2.xdc`.
-4. **Set the top module** to `top_basys3`. Do not add the testbench files to the design sources.
-5. **Run synthesis.** In the log, check that `$readmemh` read `fir_coeffs.mem` without a warning.
-6. **Run implementation**, then check the reports:
-   - Timing: WNS must be positive (no failing paths at 98.3 MHz).
-   - Utilization: the filter should use 1 DSP48 and 1.5 block RAMs (36 Kb).
-7. **Generate the bitstream**, open the Hardware Manager, connect to the board and program it.
+**Whole board** (`python sim/check_top.py`, about 2 minutes): runs `top_nexys_a7` with a microphone model and a laptop model on the UART, through eight switch phases (microphone, laptop, bypass, gain, the laptop pausing until the FIFO runs dry). The board's bytes are decoded with `host/fir_link.py`, so the RTL and the laptop software are tested against each other. A second run uses the real MMCM model.
 
-### 5. Set up the bench
+```
+top_nexys_a7, 98.304 MHz clock driven directly: 8 phases, 2490 frames, simulator=xsim
+  link: 14940 bytes, 2490 packets in 2491 frames; lost 0, resyncs 0, bytes skipped 0
+  output: 2120 samples checked bit-exact, 0 mismatches (370 at start-up not checked)
+  ...
+PASS
+```
 
-1. Set jumper **JP1 on the Pmod I2S2 to SLV** (slave). The FPGA drives the codec clocks.
-2. Plug the Pmod I2S2 into **JA**, with its pin 1 in JA1.
-3. Connect the phone's headphone output to the Pmod's **line-in** jack.
-4. Connect the Pmod's **line-out** jack to the powered speaker or headphones.
-5. Optional: scope CH1 on the source signal, CH2 on line out.
-6. Set all switches down and the phone volume to about 70%. Full-scale input can clip on the 4 kHz and 8 kHz settings.
-7. Power the board over USB and program it (step 4). The display shows `1000`.
+To keep simulation short, the testbench shrinks the debounce, display, level-meter and FIFO settings.
 
-### 6. Run the demonstration
+**Laptop software** (about 20 seconds): `python host/test_link.py` tests the parser, pacing, model, checker, `run_file.py`, the dashboard self-test, and a replay of the RTL's own bytes from the board test. Don't go to hardware until everything passes.
 
-| Step | Switches (SW2 SW1 SW0) | What the audience sees and hears |
-| --- | --- | --- |
-| 1 | 0 0 **1** (bypass) | Full-range music; the display shows `bYP` and the LEDs track the level |
-| 2 | 0 0 **0** | Filter on at 1 kHz: the treble disappears, voices sound muffled, the LEDs drop on bright passages. The display shows `1000` |
-| 3 | 0 1 0 → 1 0 0 → 1 1 0 | The cutoff rises to 2, 4 and 8 kHz and the sound gets brighter at each step. The display follows |
-| 4 | any filter setting; play a 20 Hz–20 kHz sweep | The sound cuts off sharply at the selected frequency, and the scope trace collapses past it |
-| 5 | Flip SW0 back and forth | The A/B comparison: the clearest moment of the demo |
+### 4. Synthesis checks
 
+```bash
+python vivado/run_vivado.py synth --core serial    # also: --core sym, --core axis --nch 2
+```
+
+Places and routes one core on its own at 98.304 MHz. It fails unless the core uses exactly one DSP48 (with its pipeline registers inside), block RAM only, and meets timing. It then reruns the core tests on the synthesized netlist (about 10 minutes in all; `--no-netlist-sim` skips that part).
+
+### 5. Build the bitstream
+
+```bash
+python vivado/run_vivado.py bitstream                                 # about 4 minutes
+python vivado/run_vivado.py bitstream --generic MIC_SAMPLE_PHASE=0    # change a top-level parameter
+```
+
+It fails unless timing is met and there are no DRC errors or critical warnings. Result:
+
+| Build | LUT | FF | DSP48 | Block RAM | MMCM | Setup slack | Hold slack |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `top_nexys_a7` | 959 | 1,067 | 1 | 2 RAMB18 (filter) + 8 RAMB36 (laptop FIFO) | 1 | +2.237 ns | +0.080 ns |
+
+That is under 2% of the FPGA.
+
+**In the Vivado GUI:** create an RTL project for `xc7a100tcsg324-1`; add everything in `rtl/` plus `coeffs/fir_params.vh`, `fir_coeffs.mem` and `fir_coeffs_sym.mem`; add `constraints/nexys_a7_100t.xdc`; set the top to `top_nexys_a7`; then run synthesis, implementation and bitstream generation, and check that timing is met.
+
+### 6. Program the board
+
+1. Plug the **PROG UART** port into the laptop and switch the board on.
+2. Run `python vivado/run_vivado.py program`. The design is lost at power-off.
+3. Find the COM port with `python host/dashboard.py --list-ports` (an FTDI port; if there are two, usually the higher one).
+4. **Optional (Windows):** Device Manager → the COM port → Port Settings → Advanced → **Latency Timer** = 1 ms.
+
+Then see [Features and controls](#features-and-controls).
+
+**If something doesn't work on your board revision:**
+- **Loud hiss that ignores speech:** the mic is read on the wrong edge. Rebuild with `--generic MIC_SAMPLE_PHASE=0`.
+- **Silent headphones while the LEDs move:** the amplifier enable is active low. Invert `AUD_SD` in `rtl/audio_pwm.v`.
+
+## Benchmark against Xilinx FIR Compiler
+
+`python vivado/run_vivado.py bench` builds FIR Compiler v7.2 with the same coefficients and settings, implements every design on the board's part, simulates them all with one testbench, and writes [`docs/bench_results.md`](docs/bench_results.md). It takes about 1.5 hours.
+
+| Design | Ch | Interface | Symmetry used | LUT | FF | DSP48 | BRAM (18K) | Fmax (est.) | Clocks per sample | Latency (clocks) | Bit-exact |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| `fir_serial` | 1 | strobe | no | 92 | 73 | 1 | 3 | 232 MHz | 376 | 376 | yes |
+| FIR Compiler, non-symmetric | 1 | AXI4-Stream | no | 74 | 178 | 1 | 2 | 384 MHz | 371 | 383 | yes |
+| `fir_sym` | 1 | strobe | yes | 105 | 76 | 1 | 2 | 241 MHz | 192 | 192 | yes |
+| `fir_axis` | 1 | AXI4-Stream | yes | 104 | 94 | 1 | 2 | 234 MHz | 193 | 193 | yes |
+| FIR Compiler, symmetric | 1 | AXI4-Stream | yes | 69 | 180 | 1 | 2 | 365 MHz | 186 | 198 | yes |
+| `fir_axis` | 2 | AXI4-Stream | yes | 121 | 107 | 1 | 2 | 234 MHz | 193 | 193 | yes |
+| FIR Compiler, symmetric | 2 | AXI4-Stream | yes | 74 | 206 | 1 | 2 | 330 MHz | 186 | 198 | yes |
+
+- **Even:** same DSP and block RAM count (except `fir_serial`, which stores every tap), and bit-identical results.
+- **Ours better:** about half the flip-flops, slightly lower latency, and output saturation (FIR Compiler can't saturate).
+- **FIR Compiler better:** 20–40% fewer LUTs and a much higher Fmax from deeper pipelining.
+- **For this board:** none of the speed differences matter, with 2,048 clocks available per sample.
+
+Fmax is estimated from a run targeting 3 ns. See [`docs/bench_results.md`](docs/bench_results.md) for details.
 
 ## Verification
 
 | Test | Result |
 | --- | --- |
-| Filter alone (`check_sim.py`), 4 sets × 1,200 samples | 0 mismatches against the Python fixed-point model; full-scale overload saturates instead of wrapping |
-| Whole system over I2S (`check_top.py`), bypass, 1 kHz and 8 kHz | Bypass reproduces the input exactly; filtered output matches the model with 0 mismatches; tones in the stopband are down 79–81 dB; the display shows `bYP`, `1000` and `8000`; the LED count follows the output level |
-| Hardware | Not yet built in Vivado or tested on a board |
-
+| Core tests (`sim/check_sim.py`), all cores and channel counts | 0 mismatches in every test |
+| Mutation check | Deliberately wrong rounding or centre tap makes the tests fail |
+| Synthesis checks, with the netlists re-simulated | 1 DSP48, block RAM only, timing met, netlists bit-exact |
+| Microphone front end (`sim/check_mic.py`) | Bit-exact at all four gains; levels within 0.1 dB; wrong clock edge detected |
+| Headphone modulator (`sim/check_pwm.py`) | Bit-exact; pin only low or released; 73 dB SNR; stable at full scale |
+| Whole board (`sim/check_top.py`) | Every output bit-exact, no packets lost, laptop samples complete and in order, FIFO underrun flagged and recovered, display and LEDs correct; also with the real MMCM |
+| Laptop software (`host/test_link.py`) | All pass, including a replay of the RTL's own bytes |
+| Bitstream | Timing met, no DRC errors |
+| Benchmark | All designs bit-exact |
+| Hardware (Nexys A7-100T) | 60 s live: 2.5 million samples, 0 mismatches |
 
 ## Changing the filter
 
-1. Edit the constants at the top of `fir_design.py`: `CUTOFFS`, `TRANSITION`, `ATTEN_DB`.
-2. Run `python3 fir_design.py` and check that every set meets the stopband target.
-3. If the tap count changed, update `N` in `fir_serial.v` and `TAPS` in `check_sim.py` and `check_top.py`. Keep it at 511 or fewer so each set fits its 512-word slot.
-4. Run both checks and confirm they pass.
-5. Rebuild the bitstream.
+1. Run `python design/fir_design.py` with the new spec ([step 2](#2-design-the-coefficients-optional)). It rewrites everything in `coeffs/`; the RTL, tests and laptop software all read from there, so nothing needs editing by hand.
+2. Run the simulations (step 3).
+3. Rebuild the bitstream (step 5) and program the board (step 6). An old bitstream with new coefficients shows up as mismatches on the dashboard.
 
-A narrower transition band needs more taps: halving it to 250 Hz roughly doubles the count to about 740. That needs 1,024-word slots (`LW = 10`), but still fits easily in the 2,048 clocks available per sample. If you also change the display values, edit `seg7_display.v`.
-
-If unsure what to change if fixing one parameter, use `para-suggest.py` to suggest typical values and calculate interrelated variables (for example: FS and tap count, the latter of which has to be odd).
+Limits: at most 4 cutoffs (two switches); the filter must finish within 2,048 clocks, so about 4,000 taps on the board (the script checks a stricter 2-channel budget, about 2,000); cutoffs of 10 kHz and above are shown in kHz. Halving the transition band roughly doubles the tap count.

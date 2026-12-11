@@ -1,0 +1,91 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080" font-family="Segoe UI, Arial, Helvetica, sans-serif"><defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#2b3440"/></marker></defs><rect width="1920" height="1080" fill="#ffffff"/>
+<rect x="345" y="70" width="1205" height="900" rx="22" fill="#f5f6f8" stroke="#8a94a3" stroke-width="2.5"/>
+<text x="373" y="114" font-size="28" font-weight="700" fill="#1d2733">Nexys A7-100T FPGA</text>
+<text x="373" y="146" font-size="19" fill="#4a5666">Artix-7 · one 98.3 MHz clock · 48 kHz audio, 16-bit</text>
+<rect x="30" y="215" width="270" height="130" rx="14" fill="#fff4cc" stroke="#c99a06" stroke-width="2.5"/>
+<text x="165.0" y="255" text-anchor="middle" font-size="24" font-weight="700" fill="#1d2733">On-board mic</text>
+<text x="165.0" y="290" text-anchor="middle" font-size="19" font-weight="400" fill="#4a5666">PDM, 1-bit</text>
+<text x="165.0" y="314" text-anchor="middle" font-size="19" font-weight="400" fill="#4a5666">3.072 MHz</text>
+<rect x="30" y="585" width="270" height="170" rx="14" fill="#fff4cc" stroke="#c99a06" stroke-width="2.5"/>
+<text x="165.0" y="633" text-anchor="middle" font-size="24" font-weight="700" fill="#1d2733">Laptop audio</text>
+<text x="165.0" y="668" text-anchor="middle" font-size="19" font-weight="400" fill="#4a5666">tone · sweep · noise</text>
+<text x="165.0" y="692" text-anchor="middle" font-size="19" font-weight="400" fill="#4a5666">WAV file · laptop mic</text>
+<text x="165.0" y="717" text-anchor="middle" font-size="19" font-weight="400" fill="#4a5666">USB-UART</text>
+<rect x="395" y="205" width="255" height="150" rx="14" fill="#e3eefb" stroke="#2f6fb5" stroke-width="2.5"/>
+<text x="522.5" y="255" text-anchor="middle" font-size="24" font-weight="700" fill="#1d2733">Mic front end</text>
+<text x="522.5" y="290" text-anchor="middle" font-size="19" font-weight="400" fill="#4a5666">CIC decimator ÷64</text>
+<text x="522.5" y="314" text-anchor="middle" font-size="19" font-weight="400" fill="#4a5666">DC block · gain</text>
+<rect x="446" y="358" width="152" height="34" rx="17" fill="#2b3440"/>
+<text x="522" y="382" text-anchor="middle" font-size="19" font-weight="700" fill="#ffffff">SW4–5 gain</text>
+<rect x="395" y="580" width="255" height="180" rx="14" fill="#e3eefb" stroke="#2f6fb5" stroke-width="2.5"/>
+<text x="522.5" y="633" text-anchor="middle" font-size="24" font-weight="700" fill="#1d2733">Laptop receiver</text>
+<text x="522.5" y="668" text-anchor="middle" font-size="19" font-weight="400" fill="#4a5666">UART RX</text>
+<text x="522.5" y="692" text-anchor="middle" font-size="19" font-weight="400" fill="#4a5666">16,384-sample FIFO</text>
+<text x="522.5" y="717" text-anchor="middle" font-size="19" font-weight="400" fill="#4a5666">paced by the board</text>
+<path d="M 715,360 L 777,382 L 777,608 L 715,630 Z" fill="#e3eefb" stroke="#2f6fb5" stroke-width="2.5"/>
+<text x="746.0" y="502.0" text-anchor="middle" font-size="19" font-weight="700" fill="#1d2733" transform="rotate(-90 746.0 495.0)">Source</text>
+<rect x="716" y="643" width="61" height="34" rx="17" fill="#2b3440"/>
+<text x="746" y="667" text-anchor="middle" font-size="19" font-weight="700" fill="#ffffff">SW3</text>
+<rect x="850" y="380" width="305" height="230" rx="14" fill="#fbd9d5" stroke="#c0392b" stroke-width="3.5"/>
+<text x="1002.5" y="446" text-anchor="middle" font-size="24" font-weight="700" fill="#1d2733">FIR low-pass filter</text>
+<text x="1002.5" y="481" text-anchor="middle" font-size="19" font-weight="400" fill="#4a5666">371 taps · 4 coefficient sets</text>
+<text x="1002.5" y="505" text-anchor="middle" font-size="19" font-weight="400" fill="#4a5666">1 DSP48 multiplier</text>
+<text x="1002.5" y="529" text-anchor="middle" font-size="19" font-weight="400" fill="#4a5666">symmetric: pre-adder</text>
+<text x="1002.5" y="554" text-anchor="middle" font-size="19" font-weight="400" fill="#4a5666">halves the multiplies</text>
+<path d="M 872,719 L 872,811 A 130.0,16 0 0 0 1132,811 L 1132,719" fill="#fbd9d5" stroke="#c0392b" stroke-width="2.5"/>
+<ellipse cx="1002.0" cy="719" rx="130.0" ry="16" fill="#fbd9d5" stroke="#c0392b" stroke-width="2.5"/>
+<text x="1002.0" y="766" text-anchor="middle" font-size="24" font-weight="700" fill="#1d2733">Coefficient ROM</text>
+<text x="1002.0" y="801" text-anchor="middle" font-size="19" font-weight="400" fill="#4a5666">cutoff 1 · 2 · 4 · 8 kHz</text>
+<rect x="913" y="842" width="178" height="34" rx="17" fill="#2b3440"/>
+<text x="1002" y="866" text-anchor="middle" font-size="19" font-weight="700" fill="#ffffff">SW1–2 cutoff</text>
+<path d="M 1228,360 L 1290,382 L 1290,608 L 1228,630 Z" fill="#e3eefb" stroke="#2f6fb5" stroke-width="2.5"/>
+<text x="1259.0" y="502.0" text-anchor="middle" font-size="19" font-weight="700" fill="#1d2733" transform="rotate(-90 1259.0 495.0)">Bypass</text>
+<rect x="1228" y="643" width="61" height="34" rx="17" fill="#2b3440"/>
+<text x="1259" y="667" text-anchor="middle" font-size="19" font-weight="700" fill="#ffffff">SW0</text>
+<rect x="1340" y="150" width="195" height="150" rx="14" fill="#e3eefb" stroke="#2f6fb5" stroke-width="2.5"/>
+<text x="1437.5" y="200" text-anchor="middle" font-size="24" font-weight="700" fill="#1d2733">Headphone out</text>
+<text x="1437.5" y="235" text-anchor="middle" font-size="19" font-weight="400" fill="#4a5666">ΔΣ modulator</text>
+<text x="1437.5" y="259" text-anchor="middle" font-size="19" font-weight="400" fill="#4a5666">1-bit, 3.072 MHz</text>
+<rect x="1340" y="420" width="195" height="150" rx="14" fill="#e3eefb" stroke="#2f6fb5" stroke-width="2.5"/>
+<text x="1437.5" y="470" text-anchor="middle" font-size="24" font-weight="700" fill="#1d2733">To laptop</text>
+<text x="1437.5" y="505" text-anchor="middle" font-size="19" font-weight="400" fill="#4a5666">UART TX</text>
+<text x="1437.5" y="529" text-anchor="middle" font-size="19" font-weight="400" fill="#4a5666">x, y every sample</text>
+<rect x="1340" y="690" width="195" height="150" rx="14" fill="#e3eefb" stroke="#2f6fb5" stroke-width="2.5"/>
+<text x="1437.5" y="740" text-anchor="middle" font-size="24" font-weight="700" fill="#1d2733">Level meter</text>
+<text x="1437.5" y="775" text-anchor="middle" font-size="19" font-weight="400" fill="#4a5666">LED and display</text>
+<text x="1437.5" y="799" text-anchor="middle" font-size="19" font-weight="400" fill="#4a5666">drivers</text>
+<rect x="1610" y="150" width="280" height="150" rx="14" fill="#fff4cc" stroke="#c99a06" stroke-width="2.5"/>
+<text x="1750.0" y="200" text-anchor="middle" font-size="24" font-weight="700" fill="#1d2733">Headphone jack</text>
+<text x="1750.0" y="235" text-anchor="middle" font-size="19" font-weight="400" fill="#4a5666">analog filter</text>
+<text x="1750.0" y="259" text-anchor="middle" font-size="19" font-weight="400" fill="#4a5666">+ amplifier</text>
+<rect x="1610" y="385" width="280" height="220" rx="14" fill="#fff4cc" stroke="#c99a06" stroke-width="2.5"/>
+<text x="1750.0" y="446" text-anchor="middle" font-size="24" font-weight="700" fill="#1d2733">Laptop dashboard</text>
+<text x="1750.0" y="481" text-anchor="middle" font-size="19" font-weight="400" fill="#4a5666">live scope · spectrum</text>
+<text x="1750.0" y="505" text-anchor="middle" font-size="19" font-weight="400" fill="#4a5666">bit-exact check vs</text>
+<text x="1750.0" y="529" text-anchor="middle" font-size="19" font-weight="400" fill="#4a5666">Python model</text>
+<text x="1750.0" y="554" text-anchor="middle" font-size="19" font-weight="400" fill="#4a5666">play · record WAV</text>
+<rect x="1610" y="690" width="280" height="150" rx="14" fill="#fff4cc" stroke="#c99a06" stroke-width="2.5"/>
+<text x="1750.0" y="740" text-anchor="middle" font-size="24" font-weight="700" fill="#1d2733">LEDs &amp; display</text>
+<text x="1750.0" y="775" text-anchor="middle" font-size="19" font-weight="400" fill="#4a5666">16-LED level bar</text>
+<text x="1750.0" y="799" text-anchor="middle" font-size="19" font-weight="400" fill="#4a5666">8-digit: source · cutoff</text>
+<rect x="395" y="885" width="1130" height="58" rx="12" fill="#ffffff" stroke="#8a94a3" stroke-width="1.8" stroke-dasharray="6 5"/>
+<text x="960" y="921" text-anchor="middle" font-size="18" fill="#4a5666"><tspan font-weight="700" fill="#1d2733">Clocking &amp; control:</tspan>  MMCM 100 → 98.3 MHz  ·  frame timer: 2,048 clocks per sample  ·  switch debounce</text>
+<path d="M 300,280 L 395,280" fill="none" stroke="#2b3440" stroke-width="3.2" marker-end="url(#arr)"/>
+<path d="M 300,670 L 395,670" fill="none" stroke="#2b3440" stroke-width="3.2" marker-end="url(#arr)"/>
+<path d="M 650,280 L 685,280 L 685,420 L 715,420" fill="none" stroke="#2b3440" stroke-width="3.2" marker-end="url(#arr)"/>
+<path d="M 650,670 L 685,670 L 685,570 L 715,570" fill="none" stroke="#2b3440" stroke-width="3.2" marker-end="url(#arr)"/>
+<path d="M 777,495 L 850,495" fill="none" stroke="#2b3440" stroke-width="3.2" marker-end="url(#arr)"/>
+<text x="793" y="482" text-anchor="middle" font-size="17" fill="#4a5666" font-style="italic">x</text>
+<path d="M 1002,705 L 1002,610" fill="none" stroke="#2b3440" stroke-width="2.6" marker-end="url(#arr)"/>
+<path d="M 810,495 L 810,335 L 1200,335 L 1200,420 L 1228,420" fill="none" stroke="#2b3440" stroke-width="3.2" marker-end="url(#arr)"/>
+<text x="1005" y="323" text-anchor="middle" font-size="17" fill="#4a5666" font-style="italic">raw x (bypass)</text>
+<path d="M 1155,495 L 1228,495" fill="none" stroke="#2b3440" stroke-width="3.2" marker-end="url(#arr)"/>
+<text x="1192" y="483" text-anchor="middle" font-size="17" fill="#4a5666" font-style="italic">filtered</text>
+<path d="M 1290,495 L 1320,495 L 1320,225 L 1340,225" fill="none" stroke="#2b3440" stroke-width="3.2" marker-end="url(#arr)"/>
+<path d="M 1320,495 L 1340,495" fill="none" stroke="#2b3440" stroke-width="3.2" marker-end="url(#arr)"/>
+<path d="M 1320,495 L 1320,765 L 1340,765" fill="none" stroke="#2b3440" stroke-width="3.2" marker-end="url(#arr)"/>
+<text x="1305" y="482" text-anchor="middle" font-size="17" fill="#4a5666" font-style="italic">y</text>
+<path d="M 1535,225 L 1610,225" fill="none" stroke="#2b3440" stroke-width="3.2" marker-end="url(#arr)"/>
+<path d="M 1535,495 L 1610,495" fill="none" stroke="#2b3440" stroke-width="3.2" marker-end="url(#arr)"/>
+<path d="M 1535,765 L 1610,765" fill="none" stroke="#2b3440" stroke-width="3.2" marker-end="url(#arr)"/>
+<text x="960" y="1030" text-anchor="middle" font-size="18" fill="#4a5666"><tspan fill="#c0392b" font-weight="700">■</tspan> filter core   <tspan fill="#2f6fb5" font-weight="700">■</tspan> FPGA logic   <tspan fill="#c99a06" font-weight="700">■</tspan> outside the FPGA   ·   <tspan font-weight="700" fill="#1d2733">SWn</tspan> board switch controlling that block   ·   both laptop links share the one USB cable</text></svg>

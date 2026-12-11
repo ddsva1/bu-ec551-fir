@@ -1,0 +1,87 @@
+flowchart LR
+    MIC["<b>On-board microphone</b><br/>ADMP421, PDM<br/>M_CLK / M_DATA"]
+    PCI["<b>Laptop: audio in</b><br/>USB-UART (FT2232)<br/>tone, file or laptop mic"]
+    PCO["<b>Laptop: dashboard</b><br/>same USB cable<br/>plots, bit-exact check,<br/>play, record"]
+    HP["<b>Headphone jack</b><br/>analog low-pass<br/>+ amplifier"]
+
+    subgraph FPGA["<b>Nexys A7-100T FPGA</b><br/>top_nexys_a7.v"]
+        PDM["<b>pdm_mic</b><br/>CIC ÷ 64, DC block,<br/>gain 0–36 dB"]
+        HIN["<b>host_in</b><br/>uart_rx, 4,096-sample<br/>FIFO (block RAM)"]
+        SEL{{"<b>Source</b><br/>mic or laptop"}}
+        FIR["<b>fir_axis · fir_sym</b><br/>371-tap low-pass<br/>1 channel, 1 DSP slice<br/>with pre-adder"]
+        ROM[("<b>Coefficient ROM</b><br/>4 sets × 186 taps<br/>(symmetric: half stored)<br/>fir_coeffs_sym.mem")]
+        MUX{{"<b>Bypass mux</b><br/>raw or filtered"}}
+        PWM["<b>audio_pwm</b><br/>2nd-order ΔΣ<br/>3.072 MHz"]
+        HOUT["<b>host_out</b><br/>uart_tx, one 6-byte<br/>packet per sample"]
+        CLK["<b>clock_gen</b><br/>MMCM<br/>100 → 98.3 MHz"]
+        FT["<b>frame_timer</b><br/>2,048 clocks<br/>per sample"]
+        DB["<b>debounce</b> × 6<br/>10 ms"]
+        MET["<b>level_meter</b><br/>3 dB per LED"]
+        SEG["<b>seg7_display</b><br/>source, cutoff"]
+    end
+
+    OSC["<b>100 MHz</b><br/>oscillator"]
+    BTN["<b>CPU_RESET</b><br/>button"]
+    SW["<b>SW0</b> bypass<br/><b>SW1–2</b> cutoff 1/2/4/8 kHz<br/><b>SW3</b> source<br/><b>SW4–5</b> mic gain"]
+    LEDS["<b>LED0–15</b><br/>output level"]
+    DISP["<b>8-digit display</b><br/>nIC / PC · cutoff or bYP<br/>dp: error"]
+
+    %% solid: audio samples and coefficients (links 0-13)
+    MIC -- "M_DATA: PDM bits<br/>(M_CLK 3.072 MHz<br/>from the FPGA)" --> PDM
+    PCI -- "UART: samples<br/>(SW3 up)" --> HIN
+    PDM -- "mic" --> SEL
+    HIN -- "laptop" --> SEL
+    SEL -- "x, AXI4-Stream<br/>48 kHz" --> FIR
+    FIR -- "filtered" --> MUX
+    SEL -- "raw" --> MUX
+    MUX -- "y" --> PWM
+    PWM -- "AUD_PWM<br/>open-drain" --> HP
+    MUX -- "y" --> HOUT
+    SEL -- "x" --> HOUT
+    HOUT -- "UART: x, y, status<br/>every sample" --> PCO
+    ROM -- "taps" --> FIR
+    MUX -- "level" --> MET
+
+    %% dashed: clocks and timing (links 14-16)
+    OSC --> CLK
+    CLK -- "98.3 MHz to<br/>every block" --> FT
+    FT -- "frame position" --> SEL
+
+    %% dotted: control and display signals (links 17-26)
+    BTN -- "reset" --> CLK
+    SW --> DB
+    DB -- "set select<br/>(AXIS config)" --> ROM
+    DB -- "bypass" --> MUX
+    DB -- "source" --> SEL
+    DB -- "gain" --> PDM
+    DB -- "source, set, bypass" --> SEG
+    MET --> LEDS
+    SEG --> DISP
+    HIN -- "FIFO ran dry,<br/>bad packet" --> SEG
+
+    %% legend (links 27-29); the invisible link (30) places it bottom right
+    subgraph LEGEND["<b>Legend</b>"]
+        direction LR
+        KS1[" "] -- "<b>Solid</b>: audio, coefficients" --> KS2[" "]
+        KD1[" "] -- "<b>Dashed</b>: clocks, timing" --> KD2[" "]
+        KT1[" "] -- "<b>Dotted</b>: control, display" --> KT2[" "]
+        KB["<b>Blue</b>: FPGA logic"]
+        KR["<b>Red</b>: FIR filter core<br/>and coefficients"]
+        KY["<b>Yellow</b>: outside the FPGA<br/>board parts, laptop"]
+    end
+    DISP ~~~ LEGEND
+
+    linkStyle 0,1,2,3,4,5,6,7,8,9,10,11,12,13,27 stroke:#333,stroke-width:2.5px
+    linkStyle 14,15,16,28 stroke:#555,stroke-width:1.6px,stroke-dasharray:9 5
+    linkStyle 17,18,19,20,21,22,23,24,25,26,29 stroke:#555,stroke-width:1.6px,stroke-dasharray:2 4
+
+    classDef blue fill:#dbe9fb,stroke:#2f6fb5,stroke-width:1.5px,color:#111
+    classDef red fill:#f8d4d1,stroke:#c0392b,stroke-width:2.5px,color:#111
+    classDef yellow fill:#fff2bf,stroke:#c99a06,stroke-width:1.5px,color:#111
+    classDef blank fill:none,stroke:none,color:#fff
+    class PDM,HIN,SEL,MUX,PWM,HOUT,CLK,FT,DB,MET,SEG,KB blue
+    class FIR,ROM,KR red
+    class MIC,PCI,PCO,HP,OSC,BTN,SW,LEDS,DISP,KY yellow
+    class KS1,KS2,KD1,KD2,KT1,KT2 blank
+    style FPGA fill:#f7f7f7,stroke:#888,stroke-width:1.5px,color:#111
+    style LEGEND fill:#ffffff,stroke:#888,stroke-width:1px,color:#111

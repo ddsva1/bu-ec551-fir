@@ -1,0 +1,69 @@
+{
+  "generated_by": "design/fir_design.py",
+  "fs": 48000,
+  "clk_hz": 98304000.0,
+  "taps": 371,
+  "coef_bits": 16,
+  "lw": 9,
+  "stride": 512,
+  "sym_lw": 8,
+  "sym_stride": 256,
+  "nsets": 4,
+  "cutoffs": [
+    1000,
+    2000,
+    4000,
+    8000
+  ],
+  "beta": 5.9839,
+  "transition_hz": 500.0,
+  "atten_spec_db": 60,
+  "design_atten_db": 63.0,
+  "group_delay_samples": 185,
+  "sets": [
+    {
+      "fc": 1000,
+      "fp": 750.0,
+      "fstop": 1250.0,
+      "ripple_db": 0.0149,
+      "stop_db": 63.3701,
+      "f3": 944.0918,
+      "dc_gain": 1.0002,
+      "max_coef": 1365,
+      "abs_sum": 1.6595
+    },
+    {
+      "fc": 2000,
+      "fp": 1750.0,
+      "fstop": 2250.0,
+      "ripple_db": 0.0125,
+      "stop_db": 63.4975,
+      "f3": 1943.8477,
+      "dc_gain": 0.9999,
+      "max_coef": 2730,
+      "abs_sum": 1.9359
+    },
+    {
+      "fc": 4000,
+      "fp": 3750.0,
+      "fstop": 4250.0,
+      "ripple_db": 0.0121,
+      "stop_db": 62.9613,
+      "f3": 3944.0918,
+      "dc_gain": 1.0001,
+      "max_coef": 5461,
+      "abs_sum": 2.1931
+    },
+    {
+      "fc": 8000,
+      "fp": 7750.0,
+      "fstop": 8250.0,
+      "ripple_db": 0.0135,
+      "stop_db": 63.7119,
+      "f3": 7943.8477,
+      "dc_gain": 1.0004,
+      "max_coef": 10923,
+      "abs_sum": 2.3586
+    }
+  ]
+}
