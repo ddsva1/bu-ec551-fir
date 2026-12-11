@@ -30,7 +30,7 @@ The target is a **Digilent Nexys A7-100T**, with no extra hardware: the micropho
 | Bitstream | Builds, meets timing at 98.3 MHz, no DRC errors |
 | Hardware | Runs on the Nexys A7-100T: 0 mismatches against the model in 2.5 million live samples (60 s) |
 
-## Features and controls
+## Features and Controls
 
 ### Switches and button
 
@@ -550,7 +550,7 @@ Fmax is estimated from a run targeting 3 ns. See [`docs/bench_results.md`](docs/
 | Benchmark | All designs bit-exact |
 | Hardware (Nexys A7-100T) | 60 s live: 2.5 million samples, 0 mismatches |
 
-## Changing the filter
+## Changing the Filter
 
 1. Run `python design/fir_design.py` with the new spec ([step 2](#2-design-the-coefficients-optional)). It rewrites everything in `coeffs/`; the RTL, tests and laptop software all read from there, so nothing needs editing by hand.
 2. Run the simulations (step 3).
