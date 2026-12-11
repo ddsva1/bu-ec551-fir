@@ -123,7 +123,9 @@ sim/           check_sim.py + tb_fir.v      core tests
                check_top.py + tb_top.v      whole board
                audio_models.py, models/, tb_bench.v
 vivado/        run_vivado.py: synthesis checks, bitstream, benchmark
-docs/          system diagram, benchmark results, proposal slides
+docs/          system diagram, benchmark results, proposal slides, final presentation slides, demo presentation slides
+plots/          
+
 ```
 
 ## System diagram
