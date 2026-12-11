@@ -1,10 +1,10 @@
-# FPGA Audio FIR Filter
+# FPGA-based FIR Audio Filter
 
-FIR filter team project for EC551 class (Fall 2026) with Francis, Tanner, Alex and Dill.
+FIR Filter Team Project for EC551 (Fall 2026) with Francis, Tanner, Alex and Dill.
 
-[Final Demo Video](https://drive.google.com/file/d/1fxQGP0Lq9xmNsaSTzBnwmcwA-dK0Nqu0/view?usp=drive_link)
+**Demo Video:**  [Final Demo Video](https://drive.google.com/file/d/1fxQGP0Lq9xmNsaSTzBnwmcwA-dK0Nqu0/view?usp=drive_link)
 
-A real-time digital filter you can hear and see. Sound from the board's microphone, or audio sent from a laptop, goes into an FPGA. A low-pass FIR filter removes the high frequencies, and the result plays on headphones plugged into the board. The board also streams every input and output sample to the laptop, where a live dashboard plots them next to the output a Python model predicts and counts any sample that differs by even one bit.
+**Project Description:**  A real-time digital filter you can hear and see. Sound from the board's microphone, or audio sent from a laptop, goes into an FPGA. A low-pass FIR filter removes the high frequencies, and the result plays on headphones plugged into the board. The board also streams every input and output sample to the laptop, where a live dashboard plots them next to the output a Python model predicts and counts any sample that differs by even one bit.
 
 On the board:
 - **SW0** switches between raw and filtered audio.
@@ -124,7 +124,7 @@ sim/           check_sim.py + tb_fir.v      core tests
                audio_models.py, models/, tb_bench.v
 vivado/        run_vivado.py: synthesis checks, bitstream, benchmark
 docs/          system diagram, benchmark results, proposal slides, final presentation slides, demo presentation slides
-plots/          
+plots/         fpga_filter_plot.py
 
 ```
 
