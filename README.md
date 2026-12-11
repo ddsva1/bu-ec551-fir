@@ -2,6 +2,8 @@
 
 FIR filter team project for EC551 class (Fall 2026) with Francis, Tanner, Alex and Dill.
 
+[Final Demo Video](https://drive.google.com/file/d/1WU5YZOO5CaqBgK0o7vzCsXeSz7edI03S/view?usp=drive_link)
+
 A real-time digital filter you can hear and see. Sound from the board's microphone, or audio sent from a laptop, goes into an FPGA. A low-pass FIR filter removes the high frequencies, and the result plays on headphones plugged into the board. The board also streams every input and output sample to the laptop, where a live dashboard plots them next to the output a Python model predicts and counts any sample that differs by even one bit.
 
 On the board:
