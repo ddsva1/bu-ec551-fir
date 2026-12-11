@@ -53,7 +53,7 @@ Settings are debounced (10 ms) and take effect from the next sample.
 | Right 4 digits | The cutoff in Hz (`1000` … `8000`), or `bYP` in bypass |
 | Rightmost decimal point | An error in the last 0.5 s: in laptop mode, the buffer ran dry or overflowed or a packet was bad (a flash when the laptop stops sending is normal); in either mode, the filter missed a sample (should never happen) |
 
-### Inputs and outputs
+### Inputs and Outputs
 
 | Input | Selected by | Details |
 | --- | --- | --- |
@@ -101,7 +101,7 @@ python host/run_file.py --simulate song.wav --sim-set 2      # against the model
 
 Use your own port in place of `COM3` (`/dev/ttyUSB1` on Linux). `run_file.py` exits with status 1 on any mismatch, lost sample or board error.
 
-## Repository layout
+## Repository Layout
 
 ```
 design/        fir_design.py: coefficient design; fir_model.py: bit-exact Python model of the filter
@@ -126,7 +126,7 @@ vivado/        run_vivado.py: synthesis checks, bitstream, benchmark
 docs/          system diagram, benchmark results, proposal slides
 ```
 
-## System diagram
+## System Diagram
 
 ```mermaid
 flowchart LR
@@ -220,7 +220,7 @@ flowchart LR
 
 The laptop appears twice because one USB cable carries audio both ways. The source is [`docs/system_diagram.mmd`](docs/system_diagram.mmd); `python docs/render_diagram.py` renders [`docs/system_diagram.png`](docs/system_diagram.png) (needs Chrome or Edge and an internet connection).
 
-## How it works
+## How It Works
 
 **One audio frame** is 20.8 µs (48 kHz) = 2,048 system clocks. `frame_timer` counts the position 0–2,047:
 
