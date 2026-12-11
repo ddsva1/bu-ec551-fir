@@ -16,3 +16,4 @@ __pycache__/
 
 # Dashboard recordings (host/dashboard.py, Record WAV)
 recordings/
+*.mp4
